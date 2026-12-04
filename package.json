@@ -1,0 +1,54 @@
+{
+  "name": "counterflow",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 3000 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test tests/protocol/*.test.mjs",
+    "test:fee-parity": "node scripts/development/check-fee-parity.mjs",
+    "preview": "vite preview --host 0.0.0.0 --port 3000 --strictPort",
+    "test:browser": "node tests/browser/verify.mjs",
+    "test:native-client": "node --test tests/native-client/*.test.mjs",
+    "test:wallet-client": "node --test tests/native-client/wallet-lifecycle.test.mjs tests/native-client/native-wallet-flow.test.mjs",
+    "index:native": "node scripts/development/index-native.mjs",
+    "test:indexer": "node --test tests/indexer/*.test.mjs",
+    "test:turnkey": "node --test tests/native-client/turnkey-wallet.test.mjs"
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "5.3.0",
+    "@fontsource/ibm-plex-mono": "5.3.0",
+    "@noble/post-quantum": "0.7.1",
+    "@solana/kit": "8.6.0",
+    "@solana/rpc-spec-types": "8.6.0",
+    "@solana/wallet-standard-features": "1.5.0",
+    "@turnkey/react-wallet-kit": "2.9.0",
+    "@wallet-standard/app": "1.1.1",
+    "@wallet-standard/base": "1.1.1",
+    "lightweight-charts": "5.3.0",
+    "lucide-react": "1.87.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sonner": "2.0.8"
+  },
+  "devDependencies": {
+    "@solana-program/system": "0.16.0",
+    "@solana-program/token": "0.18.0",
+    "@solana-program/token-2022": "0.20.2",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "axe-core": "4.14.1",
+    "litesvm": "1.6.3",
+    "playwright-core": "1.65.2",
+    "typescript": "7.0.2",
+    "vite": "8.4.1"
+  },
+  "overrides": {
+    "ws": "8.23.0"
+  }
+}

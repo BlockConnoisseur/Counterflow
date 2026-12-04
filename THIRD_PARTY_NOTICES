@@ -1,0 +1,22 @@
+Third-party notices
+
+React Bits SpotlightCard
+Source: https://github.com/DavidHDev/react-bits
+Files: apps/web/src/components/SpotlightCard.tsx and SpotlightCard.css
+Copyright (c) 2026 David Haz
+License: MIT + Commons Clause License Condition v1.0
+Full notice: apps/web/src/components/REACT_BITS_LICENSE
+This component is distributed as part of the Counterflow application. Its
+license is distinct from the MIT license on original Counterflow code.
+
+TradingView Lightweight Charts
+Source: https://github.com/tradingview/lightweight-charts
+License: Apache-2.0. The application retains the chart attribution link.
+
+Bricolage Grotesque and IBM Plex Mono
+Installed through Fontsource; font distributions retain SIL Open Font License
+terms and their bundled copyright notices.
+
+Other JavaScript and Rust dependencies are referenced through package and
+Cargo manifests and lockfiles. Their licenses remain with their respective
+owners. Installed dependency source and caches are not vendored here.

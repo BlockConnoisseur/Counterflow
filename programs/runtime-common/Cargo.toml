@@ -1,0 +1,9 @@
+[package]
+name = "counterflow-runtime-common"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+solana-program = "=3.0.0"
+solana-system-interface = { version = "=2.0.0", features = ["bincode"] }

@@ -1,0 +1,45 @@
+# Dependencies and generated output
+node_modules/
+dist/
+coverage/
+**/target/
+**/.cache/
+*.log
+*.zip
+*.tar.gz
+
+# Local credentials and deployment metadata
+.env*
+!.env.example
+.vercel/
+.counterflow-indexer/
+**/test-ledger/
+**/ledger/
+**/payer.json
+**/*keypair*.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local guidance, research, and session artifacts
+.agents/
+.codex/
+.playwright-mcp/
+docs/
+counterflow-reference-*.png
+assets/brand/Counterflow_Brand_Kit/references/
+assets/brand/Counterflow_Brand_Kit/archive/
+assets/brand/Counterflow_Brand_Kit/design/palette-preview.png
+
+# README is the single repository Markdown document
+*.[mM][dD]
+*.[mM][dD][xX]
+*.[mM][aA][rR][kK][dD][oO][wW][nN]
+!/README.md
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

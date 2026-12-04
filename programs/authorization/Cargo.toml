@@ -1,0 +1,11 @@
+[package]
+name = "counterflow-authorization"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+solana-ml-dsa = "=0.1.0"
+
+[dev-dependencies]
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }

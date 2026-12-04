@@ -1,0 +1,29 @@
+[package]
+name = "counterflow-vault"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+no-entrypoint = []
+custom-heap = []
+custom-panic = []
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
+
+[dependencies]
+counterflow-bonding-curve = { path = "../bonding-curve" }
+spl-token-interface = "=3.0.0"
+counterflow-authorization = { path = "../authorization" }
+counterflow-runtime-common = { path = "../runtime-common" }
+solana-program = "=3.0.0"
+solana-system-interface = "=2.0.0"
+spl-token-2022-interface = "=2.1.0"
+spl-transfer-hook-interface = "=2.1.0"
+solana-sha256-hasher = "=3.0.0"
+spl-associated-token-account-interface = "=2.0.0"
+spl-token-metadata-interface = "=0.8.0"

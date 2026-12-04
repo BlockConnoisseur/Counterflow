@@ -1,0 +1,23 @@
+[package]
+name = "counterflow-transfer-hook"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+no-entrypoint = []
+custom-heap = []
+custom-panic = []
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
+
+[dependencies]
+counterflow-runtime-common = { path = "../runtime-common" }
+spl-tlv-account-resolution = "=0.11.4"
+solana-program = "=3.0.0"
+spl-token-2022-interface = "=2.1.0"
+spl-transfer-hook-interface = "=2.1.0"

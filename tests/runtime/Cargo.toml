@@ -1,0 +1,27 @@
+[package]
+name = "counterflow-runtime-tests"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+counterflow-authorization = { path = "../../programs/authorization" }
+counterflow-runtime-common = { path = "../../programs/runtime-common" }
+ml-dsa = "=0.1.2"
+mollusk-svm = "=0.18.1"
+mollusk-svm-programs-token-2022 = "=0.18.1"
+solana-account = "=5.4.0"
+solana-instruction = "=4.0.0"
+solana-program = "=3.0.0"
+solana-system-interface = "=2.0.0"
+spl-token-2022-interface = "=2.1.0"
+spl-transfer-hook-interface = "=2.1.0"
+solana-svm-log-collector = "=4.4.2"
+solana-message = { version = "=5.1.0", features = ["wincode"] }
+solana-transaction = { version = "=5.1.0", features = ["wincode"] }
+wincode = { version = "=0.6.3", features = ["derive", "alloc"] }
+counterflow-bonding-curve = { path = "../../programs/bonding-curve" }
+mollusk-svm-programs-token = { version = "=0.18.1", default-features = false, features = ["token", "associated-token"] }
+spl-token-interface = "=3.0.0"
+solana-sha256-hasher = "=3.1.0"
+spl-token-metadata-interface = "=0.8.0"

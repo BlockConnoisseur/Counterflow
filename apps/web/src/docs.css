@@ -1,0 +1,46 @@
+.handbook-layout { display: grid; grid-template-columns: 218px minmax(0,1fr) 174px; gap: 26px; align-items: start; }
+.handbook-sidebar,.handbook-contents { position: sticky; top: 108px; max-height: calc(100dvh - 145px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.handbook-sidebar .search-box { margin-bottom: 22px; padding: 0 10px; gap: 6px; }
+.handbook-sidebar .search-box input { font-size: 13px; width: 100%; }
+.handbook-sidebar .search-box .icon-button { width: 44px; min-width: 44px; }
+.handbook-topics { display: grid; gap: 24px; padding-right: 8px; }
+.handbook-topics h2,.handbook-contents h2 { margin: 0 0 8px; font-size: 12px; font-weight: 650; letter-spacing: .04em; color: var(--muted); }
+.handbook-topics a { display: flex; min-height: 44px; align-items: center; margin: 2px 0; padding: 8px 12px; border: 1px solid transparent; border-radius: 8px; color: var(--muted); font-size: 14px; line-height: 1.4; }
+.handbook-topics a:hover,.handbook-topics a[aria-current] { color: var(--text); background: var(--surface-2); }
+.handbook-topics a[aria-current] { border-color: var(--glass-edge,var(--line)); }
+.handbook-article { min-width: 0; padding: clamp(22px,3vw,44px); scroll-margin-top: 110px; }
+.handbook-article:focus { outline: none; }
+.handbook-meta { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12px; margin-bottom: 26px; }
+.handbook-meta span:first-child { display: flex; gap: 8px; align-items: center; }
+.handbook-prose { max-width: 76ch; font-size: 15px; line-height: 1.8; overflow-wrap: anywhere; }
+.handbook-prose .handbook-title { margin: 0 0 24px; font-size: clamp(28px,3vw,40px); line-height: 1.12; letter-spacing: -.035em; }
+.handbook-prose h3 { margin: 38px 0 14px; font-size: 23px; line-height: 1.25; scroll-margin-top: 110px; }
+.handbook-prose h4 { margin: 28px 0 12px; font-size: 18px; }
+.handbook-prose p,.handbook-prose li { color: var(--muted); text-wrap: pretty; }
+.handbook-prose p { margin: 0 0 18px; }
+.handbook-prose strong { color: var(--text); font-weight: 650; }
+.handbook-prose a { color: var(--primary); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+.handbook-prose a:hover { text-decoration-color: currentColor; }
+.handbook-prose ul,.handbook-prose ol { padding-left: 23px; margin: 16px 0 24px; }
+.handbook-prose li { margin-block: 9px; padding-left: 3px; }
+.handbook-prose blockquote { margin: 24px 0; padding: 16px 20px; border: 1px solid var(--line); background: var(--surface-2); border-radius: 8px; }
+.handbook-prose blockquote p:last-child { margin: 0; }
+.handbook-prose code { font-family: var(--mono); font-size: .84em; padding: 2px 5px; border-radius: 4px; background: var(--surface-2); color: var(--text); }
+.docs-code { position: relative; margin: 20px 0 28px; min-width: 0; }
+.docs-code > .icon-button { position: absolute; right: 6px; top: 6px; background: var(--surface); z-index: 1; }
+.docs-code pre { margin: 0; padding: 22px 50px 22px 20px; overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); line-height: 1.65; tab-size: 2; }
+.docs-code pre code { background: transparent; padding: 0; }
+.handbook-prose .table-frame { margin: 20px 0 28px; border: 1px solid var(--line); border-radius: 10px; }
+.handbook-prose table { min-width: 480px; font-size: 13px; }
+.handbook-prose table th,.handbook-prose table td { white-space: normal; vertical-align: top; padding: 13px; }
+.handbook-prose hr { border: 0; border-top: 1px solid var(--line); margin: 32px 0; }
+.handbook-pagination { display: flex; justify-content: space-between; gap: 24px; padding-top: 26px; margin-top: 36px; border-top: 1px solid var(--line); }
+.handbook-pagination a { display: flex; gap: 10px; align-items: center; max-width: 50%; min-height: 48px; font-size: 14px; }
+.handbook-pagination a:last-child { text-align: right; }
+.handbook-pagination small { display: block; color: var(--muted); margin-bottom: 4px; }
+.handbook-pagination a:hover { color: var(--primary); }
+.handbook-contents a { display: block; padding: 9px 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.handbook-contents a:hover { color: var(--text); }
+.handbook-mobile-topics { display: none; }
+@media (max-width: 1200px) { .handbook-layout { grid-template-columns: 205px minmax(0,1fr); gap: 20px; }.handbook-contents { display: none; } }
+@media (max-width: 760px) { .handbook-layout { grid-template-columns: minmax(0,1fr); gap: 18px; }.handbook-sidebar { position: static; max-height: none; overflow: visible; }.handbook-sidebar .search-box { margin-bottom: 12px; }.handbook-mobile-topics { display: block; }.handbook-topics { display: none; }.handbook-topics.searching { display: grid; margin-top: 18px; max-height: 320px; overflow-y: auto; }.handbook-article { padding: 22px 18px; }.handbook-prose { font-size: 15px; }.handbook-meta { font-size: 11px; gap: 8px; }.handbook-prose h3 { font-size: 21px; } }
