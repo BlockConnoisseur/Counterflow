@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { address, getAddressDecoder } from '@solana/kit';
 import { validateNativeConfiguration } from '../solana/native-client.ts';
+import { VAULT_PROGRAM as VAULT, TOKEN_2022_PROGRAM as TOKEN_2022 } from '../solana/native-market.ts';
 
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
   ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
@@ -14,6 +15,8 @@ export function validateConfiguration(input) {
   if (!input || input.version !== 1 || typeof input.enabled !== 'boolean') throw new Error('Invalid indexer configuration.');
   if (!input.enabled) return { version: 1, enabled: false };
   validateNativeConfiguration(input.deployment);
+  // Release deployments name their reviewed publisher; the public fixture is a development default only.
+  if (input.deployment.rewardPublisher !== undefined) address(input.deployment.rewardPublisher);
   integer(input.anchor?.slot); address(input.anchor?.blockhash);
   if (!Array.isArray(input.markets ?? [])) throw new Error('Invalid market display metadata.');
   return structuredClone(input);
@@ -42,7 +45,37 @@ export function createFinalizedRpc(configuration, fetcher = fetch) {
     return { ...result.value, bytes: Buffer.from(result.value.data[0], 'base64') };
   };
   const maxVersion = config.deployment.transactionVersions?.includes(1) ? 1 : 0;
-  return {
+  // 'full' fetches complete blocks (localnet/archive). 'filtered' fetches only block headers plus
+  // address-indexed transactions; it trusts the RPC's address index for completeness (documented).
+  const filtered = config.ingestion?.mode === 'filtered';
+  let prepared = null;
+  async function signaturesInRange(target, start, end) {
+    const found = [];
+    let before;
+    for (;;) {
+      const page = await call('getSignaturesForAddress', [target, { commitment: 'finalized', limit: 1000, ...(before ? { before } : {}) }]);
+      if (!Array.isArray(page)) throw new Error('Address signature index is malformed.');
+      for (const item of page) if (integer(item.slot) >= start && item.slot <= end) found.push(item.signature);
+      if (page.length < 1000 || integer(page.at(-1).slot) < start) return found;
+      before = page.at(-1).signature;
+    }
+  }
+  async function filteredBlock(slot) {
+    if (!prepared || slot < prepared.start || slot > prepared.end) await this_.prepare(slot, slot, prepared?.watched ?? []);
+    const header = await call('getBlock', [slot, { commitment: 'finalized', encoding: 'json', transactionDetails: 'none', rewards: false, maxSupportedTransactionVersion: maxVersion }]);
+    if (!header) throw new Error(`Finalized block ${slot} is unavailable; coverage cannot advance.`);
+    let transactions = prepared.bySlot.get(slot) ?? [];
+    if (transactions.length) {
+      // Execution order and provenance come from the finalized block's own signature list.
+      const order = (await call('getBlock', [slot, { commitment: 'finalized', encoding: 'json', transactionDetails: 'signatures', rewards: false, maxSupportedTransactionVersion: maxVersion }])).signatures;
+      const index = new Map(order.map((signature, i) => [signature, i]));
+      if (transactions.some(t => !index.has(t.transaction.signatures[0]))) throw new Error('Address-indexed transaction is missing from its finalized block.');
+      transactions = transactions.map(t => ({ ...t, blockIndex: index.get(t.transaction.signatures[0]) })).sort((a, b) => a.blockIndex - b.blockIndex);
+    }
+    const { blockhash, previousBlockhash, parentSlot, blockTime, blockHeight } = header;
+    return { blockhash, previousBlockhash, parentSlot, blockTime, blockHeight, transactions };
+  }
+  const this_ = {
     async verify() {
       if (await call('getGenesisHash') !== config.deployment.genesis) throw new Error('RPC genesis conflicts with the pinned deployment.');
       for (const expected of config.deployment.programs) {
@@ -63,9 +96,32 @@ export function createFinalizedRpc(configuration, fetcher = fetch) {
       return result;
     },
     async block(slot) {
+      if (filtered) return filteredBlock(integer(slot));
       const block = await call('getBlock', [integer(slot), { commitment: 'finalized', encoding: 'json', transactionDetails: 'full', rewards: false, maxSupportedTransactionVersion: maxVersion }]);
       if (!block) throw new Error(`Finalized block ${slot} is unavailable; coverage cannot advance.`);
       return block;
     },
+    /** Filtered mode: load every finalized transaction touching the vault program or a watched mint in [start, end]. */
+    async prepare(start, end, watched) {
+      if (!filtered) return;
+      const queue = [...new Set([VAULT, ...watched])], seen = new Set(queue);
+      prepared = { start, end, bySlot: new Map(), watched: [...seen] };
+      while (queue.length) {
+        const target = queue.shift();
+        for (const signature of await signaturesInRange(target, start, end)) {
+          if ([...prepared.bySlot.values()].some(list => list.some(t => t.transaction.signatures[0] === signature))) continue;
+          const tx = await call('getTransaction', [signature, { commitment: 'finalized', encoding: 'json', maxSupportedTransactionVersion: maxVersion }]);
+          if (!tx || integer(tx.slot) < start || tx.slot > end) throw new Error('Address-indexed transaction is unavailable or outside its range.');
+          const entry = { transaction: tx.transaction, meta: tx.meta, ...(tx.version !== undefined ? { version: tx.version } : {}) };
+          prepared.bySlot.set(tx.slot, [...(prepared.bySlot.get(tx.slot) ?? []), entry]);
+          // Mints first seen through the vault (launches) are watched too: burns and other
+          // non-hooked instructions touch the mint but not the vault program.
+          for (const row of [...(tx.meta?.preTokenBalances ?? []), ...(tx.meta?.postTokenBalances ?? [])]) {
+            if (row.programId === TOKEN_2022 && !seen.has(row.mint)) { seen.add(row.mint); queue.push(row.mint); prepared.watched.push(row.mint); }
+          }
+        }
+      }
+    },
   };
+  return this_;
 }

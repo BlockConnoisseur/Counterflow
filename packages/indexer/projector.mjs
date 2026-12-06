@@ -10,7 +10,8 @@ import { digest, integer } from './source.mjs';
 export const json = value => JSON.parse(JSON.stringify(value, (_, v) => typeof v === 'bigint' ? String(v) : v));
 export function initialProjection(config) {
   return { markets: {}, profiles: {}, tokens: {}, trades: [], claims: [], epochs: [], custodyTransfers: [], changes: [], signatures: {},
-    lastSlot: config.anchor.slot, lastHash: config.anchor.blockhash, blockHashes: {}, transactions: 0, failedTransactions: 0 };
+    lastSlot: config.anchor.slot, lastHash: config.anchor.blockhash, blockHashes: {}, transactions: 0, failedTransactions: 0,
+    rewardPublisher: config.deployment?.rewardPublisher ?? REWARD_PUBLISHER };
 }
 function amount(value) {
   if (typeof value !== 'string' || !/^\d{1,20}$/.test(value) || BigInt(value) > 18446744073709551615n) throw new Error('Invalid raw token amount.');
@@ -30,7 +31,7 @@ function tokenRows(rows, keys) {
 function attribute(state, market, row) {
   const authority = row.authority;
   const profileOwner = state.profiles[authority];
-  const excluded = authority === market.market || authority === REWARD_PUBLISHER || authority === '11111111111111111111111111111111';
+  const excluded = authority === market.market || authority === (state.rewardPublisher ?? REWARD_PUBLISHER) || authority === '11111111111111111111111111111111';
   return { account: row.account, authority, owner: profileOwner ?? authority, balance: row.balance,
     custody: excluded ? 'excluded' : profileOwner ? 'protected-profile' : isOffCurveAddress(address(authority)) ? 'excluded' : 'wallet' };
 }
@@ -98,7 +99,7 @@ async function eventProjection(state, event, context) {
       }
     } else {
       const epoch = state.epochs.find(e => e.epoch === event.epoch);
-      if (!epoch || epoch.market !== event.market || [market.creator, market.market, REWARD_PUBLISHER].includes(event.owner) || state.claims.some(c => c.epoch === event.epoch && c.owner === event.owner)) throw new Error('Duplicate or unauthorized holder claim.');
+      if (!epoch || epoch.market !== event.market || [market.creator, market.market, state.rewardPublisher ?? REWARD_PUBLISHER].includes(event.owner) || state.claims.some(c => c.epoch === event.epoch && c.owner === event.owner)) throw new Error('Duplicate or unauthorized holder claim.');
       for (const asset of ['quote', 'base']) {
         epoch.paid[asset] += event[asset];
         if (epoch.paid[asset] > epoch[asset] || market.reserved[asset] < event[asset]) throw new Error('Holder claim exceeds reserved funds.');
@@ -170,7 +171,9 @@ export async function applyBlock(state, slot, block, config) {
       const [creator, market, baseMint, quoteMint, baseVault, quoteVault] = instruction.accounts;
       if (!newMarkets.has(market)) { await launch(state, { kind: 'launch', market, creator, baseMint, quoteMint, baseVault, quoteVault, supply: SUPPLY }, slot, signature, config); newMarkets.add(market); }
     }
-    const context = { slot, signature, transactionIndex, timestamp: block.blockTime === null ? null : new Date(block.blockTime * 1000).toISOString() };
+    // Filtered sources carry the transaction's true position within the finalized block.
+    const position = transaction.blockIndex === undefined ? transactionIndex : integer(transaction.blockIndex);
+    const context = { slot, signature, transactionIndex: position, timestamp: block.blockTime === null ? null : new Date(block.blockTime * 1000).toISOString() };
     for (const event of events.filter(e => e.kind !== 'launch')) await eventProjection(state, event, context);
     applyBalances(state, pre, post, context, newMarkets);
   }

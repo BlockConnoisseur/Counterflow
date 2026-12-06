@@ -17,7 +17,19 @@ function candleRows(trades, interval) {
   }
   return json([...candles.values()].sort((a, b) => a.time - b.time).map(c => ({ ...c, open: decimal(c.open), high: decimal(c.high), low: decimal(c.low), close: decimal(c.close) })));
 }
-export function createNativeApi({ store = null, ingester = null } = {}) {
+/** Fixed-window per-client limiter. `clientKey` lets a trusted proxy supply the client address. */
+export function createRateLimiter({ limit = 120, windowMs = 60_000, now = () => Date.now() } = {}) {
+  const windows = new Map();
+  return key => {
+    const t = now(), entry = windows.get(key);
+    if (!entry || t - entry.start >= windowMs) {
+      if (windows.size > 50_000) for (const [k, v] of windows) if (t - v.start >= windowMs) windows.delete(k);
+      windows.set(key, { start: t, count: 1 }); return true;
+    }
+    return ++entry.count <= limit;
+  };
+}
+export function createNativeApi({ store = null, ingester = null, rateLimit = null, clientKey = request => request.socket.remoteAddress ?? 'unknown' } = {}) {
   const health = () => {
     const status = ingester?.status;
     const fresh = !!status?.lastVerifiedAt && Date.now() - Date.parse(status.lastVerifiedAt) < 30_000 && !status.error && status.tip === store?.state.lastSlot;
@@ -32,6 +44,8 @@ export function createNativeApi({ store = null, ingester = null } = {}) {
     response.setHeader('x-content-type-options', 'nosniff');
     const send = (code, body) => { response.statusCode = code; response.end(JSON.stringify(body)); };
     if (request.method !== 'GET') return send(405, { ...health(), error: 'Read-only API. Financial actions require wallet authorization.' });
+    if (request.url === '/healthz') return send(200, { ok: true, freshness: health().freshness });
+    if (rateLimit && !rateLimit(clientKey(request))) { response.setHeader('retry-after', '60'); return send(429, { ...health(), error: 'Too many requests.' }); }
     try {
       const url = new URL(request.url, 'http://127.0.0.1');
       const parts = url.pathname.split('/').filter(Boolean);

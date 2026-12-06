@@ -72,6 +72,8 @@ export function createIngester(store, rpc) {
       busy = true;
       try {
         await rpc.verify();
+        const watched = Object.values(store.state.markets).map(m => m.baseMint);
+        await rpc.prepare?.(store.state.lastSlot, store.state.lastSlot, watched);
         const anchor = await rpc.block(store.state.lastSlot);
         if (anchor.blockhash !== store.state.lastHash || (store.state.blockHashes[store.state.lastSlot] && digest(anchor) !== store.state.blockHashes[store.state.lastSlot])) {
           await store.block('Previously finalized archive head changed.'); throw new Error('Finalized head conflicts with the durable archive.');
@@ -81,6 +83,7 @@ export function createIngester(store, rpc) {
         const end = Math.min(tip, store.state.lastSlot + 128);
         if (end > store.state.lastSlot) {
           const slots = await rpc.slots(store.state.lastSlot + 1, end);
+          await rpc.prepare?.(store.state.lastSlot + 1, end, watched);
           const blocks = [];
           for (const slot of slots) blocks.push({ slot, block: await rpc.block(slot) });
           // Trailing omitted slots stay uncommitted until a child proves the skipped-slot chain.

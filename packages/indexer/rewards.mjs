@@ -60,7 +60,7 @@ export async function buildRewardProposal(store, marketKey, requestedEnd) {
     closingSupply: [...records.values()].reduce((n, h) => n + h.balance, 0n), closing: [...records.values()], quoteBudget, baseBudget,
     source: { commitment: 'finalized', complete: true, archiveHash: Buffer.from(sourceHash, 'hex') } });
   const root = Buffer.from(epoch.root).toString('hex');
-  const instruction = await publishRewardEpoch(REWARD_PUBLISHER, address(marketKey), start, end, epoch.quote, epoch.base, epoch.root, epoch.sourceHash);
+  const instruction = await publishRewardEpoch(address(store.config.deployment.rewardPublisher ?? REWARD_PUBLISHER), address(marketKey), start, end, epoch.quote, epoch.base, epoch.root, epoch.sourceHash);
   const proposal = json({ version: 1, status: 'unsigned-proposal', market: marketKey, startSlot: start, endSlot: end,
     root, sourceHash, totalWeight: epoch.totalWeight, quote: epoch.quote, base: epoch.base, dust: epoch.dust,
     claims: epoch.leaves.map(l => ({ owner: l.owner, quote: l.quote, base: l.base, proof: l.proof.map(p => Buffer.from(p).toString('hex')) })),
