@@ -14,6 +14,7 @@ import { HOOK_PROGRAM, VAULT_PROGRAM } from '../../packages/solana/native-market
 
 const endpoint = process.env.COUNTERFLOW_RPC, evidencePath = process.env.COUNTERFLOW_EVIDENCE;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const json = value => JSON.stringify(value, (_, v) => typeof v === 'bigint' ? `${v}n` : v);
 async function raw(method, params) {
   const r = await (await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).json();
   if (r.error) throw new Error(`${method}: ${JSON.stringify(r.error)}`);
@@ -79,15 +80,15 @@ test('finalized indexer reproduces the connected flow and survives restart', { s
   const candles = (await api(`markets/${evidence.market}/candles?interval=60`)).data;
   assert.ok(candles.length >= 1);
   } finally { server.closeAllConnections(); server.close(); }
-  const before = JSON.stringify(first.store.state);
+  const before = json(first.store.state);
   await first.store.close();
 
   // Restart from durable storage: same state, no duplicates.
   const second = await catchUp();
   await second.ingester.tick();
   assert.equal(second.store.state.trades.length, trades.length, 'restart does not duplicate trades');
-  assert.equal(JSON.stringify(second.store.state.markets), JSON.stringify(JSON.parse(before).markets));
-  const fullState = JSON.stringify(second.store.state);
+  assert.equal(json(second.store.state.markets), json(first.store.state.markets), 'restart reproduces markets');
+  const fullState = second.store.state;
   await second.store.close();
 
   // Production mode: headers for every slot plus address-indexed transactions only.
@@ -96,11 +97,11 @@ test('finalized indexer reproduces the connected flow and survives restart', { s
   const fdir = mkdtempSync(join(tmpdir(), 'cf-indexer-filtered-'));
   const fstore = await openIndexerStore(fdir, filteredConfig);
   const fingester = createIngester(fstore, createFinalizedRpc(filteredConfig));
-  for (let i = 0; i < 2000 && fstore.state.lastSlot < JSON.parse(fullState).lastSlot; i++) {
+  for (let i = 0; i < 2000 && fstore.state.lastSlot < fullState.lastSlot; i++) {
     await fingester.tick(); assert.ok(!fstore.blocked, `filtered archive blocked: ${fingester.status.error}`);
   }
-  const f = fstore.state, full = JSON.parse(fullState);
-  const upTo = s => JSON.stringify(s);
+  const f = fstore.state, full = fullState;
+  const upTo = json;
   assert.equal(upTo(f.markets), upTo(full.markets), 'filtered markets equal full-block markets');
   assert.equal(upTo(f.trades), upTo(full.trades), 'filtered trades equal full-block trades');
   assert.equal(upTo(f.claims), upTo(full.claims), 'filtered claims equal full-block claims');
