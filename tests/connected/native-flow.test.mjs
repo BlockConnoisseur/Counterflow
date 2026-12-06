@@ -58,6 +58,13 @@ function fixtureWallet(signer) {
   return { account, wallet: { accounts: [account], chains: [LOCAL_CHAIN], features: { [SolanaSignTransaction]: feature } } };
 }
 
+const wallets = new Map();
+async function signWith(signer, unsigned) {
+  if (!wallets.has(signer.address)) wallets.set(signer.address, fixtureWallet(signer));
+  const { wallet, account } = wallets.get(signer.address);
+  return signNativeLocalTransaction(wallet, account, unsigned);
+}
+
 test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERFLOW_RPC not set', timeout: 30 * 60_000 }, async () => {
   assert.ok(publisherPath, 'COUNTERFLOW_PUBLISHER_KEYPAIR is required');
   const genesis = await raw('getGenesisHash', []);
@@ -103,7 +110,7 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
     const unsigned = compileNativeV1(feePayer.address, instructions, await freshLifetime());
     const signed = extraSigners.length
       ? await signTransaction([feePayer.keyPair, ...extraSigners.map(s => s.keyPair)], unsigned)
-      : await signNativeLocalTransaction(fixtureWallet(feePayer).wallet, fixtureWallet(feePayer).account, unsigned);
+      : await signWith(feePayer, unsigned);
     assert.equal(getCompiledTransactionMessageDecoder().decode(signed.messageBytes).version, 1);
     const bytes = encoder.encode(signed).length;
     const receipt = await rpc.submit(signed);
@@ -119,7 +126,7 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   // A signed transaction that must be rejected in preflight with the expected custom error.
   async function rejected(name, feePayer, instructions, code) {
     const unsigned = compileNativeV1(feePayer.address, instructions, await freshLifetime());
-    const signed = await signNativeLocalTransaction(fixtureWallet(feePayer).wallet, fixtureWallet(feePayer).account, unsigned);
+    const signed = await signWith(feePayer, unsigned);
     const result = await rpc.submit(signed);
     assert.equal(result.status, 'simulation-failed', `${name} must fail preflight`);
     if (code !== undefined) assert.deepEqual(result.simulation.err, { InstructionError: [0n, { Custom: BigInt(code) }] }, name);
@@ -284,7 +291,7 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   const withHookAccounts = { ...direct, accounts: [...direct.accounts,
     { address: h.a.extra, role: 0 }, { address: h.a.policy, role: 0 }, { address: VAULT_PROGRAM, role: 0 }, { address: permit, role: 0 }, { address: HOOK_PROGRAM, role: 0 }] };
   const unsignedDirect = compileNativeV1(holder.address, [withHookAccounts], await freshLifetime());
-  const directSigned = await signNativeLocalTransaction(fixtureWallet(holder).wallet, fixtureWallet(holder).account, unsignedDirect);
+  const directSigned = await signWith(holder, unsignedDirect);
   const directResult = await rpc.submit(directSigned);
   assert.equal(directResult.status, 'simulation-failed', 'unpermitted hooked transfer must fail');
   assert.ok(directResult.simulation.logs.some(l => l.includes(`Program ${HOOK_PROGRAM} failed`) || l.includes(`Program ${HOOK_PROGRAM} consumed`)), 'failure comes from the hook');
