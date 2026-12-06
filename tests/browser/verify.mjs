@@ -26,7 +26,7 @@ try {
       await page.goto(endpoint + route, { waitUntil: 'domcontentloaded' });
       await page.locator('h1').waitFor();
       await page.evaluate(() => document.fonts.ready);
-      if (route === '/markets/counterflow') await page.getByText('Awaiting native market activation').waitFor();
+      if (route === '/markets/counterflow') await page.getByText('Native activity is not indexed').waitFor();
       const size = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, viewport: innerWidth }));
       assert.ok(size.doc <= size.viewport, 'Page overflow at ' + width + ' ' + route + ' ' + JSON.stringify(size));
       if (route === '/discover' && (width === 1440 || width === 375)) {
@@ -68,8 +68,8 @@ try {
   await page.getByText(/Sample deposit verified/).waitFor();
   await page.getByRole('button', { name: 'Start sample session' }).click();
   await page.getByText('The bounded sample session is active.').waitFor();
-  await page.getByRole('navigation', { name: 'Primary', exact: true }).getByRole('link', { name: 'Markets' }).click();
-  await page.getByRole('link', { name: 'Open flagship terminal' }).click();
+  await page.getByRole('navigation', { name: 'Primary', exact: true }).getByRole('link', { name: 'Discover' }).click();
+  await page.getByRole('navigation', { name: 'Market feeds' }).getByRole('link', { name: 'Simulation' }).click();
   await page.getByLabel('Amount', { exact: true }).fill('50');
   await page.getByRole('combobox', { name: 'Authorization mode' }).click();
   await page.getByRole('option', { name: 'Protected', exact: true }).click();
@@ -99,8 +99,8 @@ try {
   await page.getByText(/No token has been published and no transaction has been signed/).waitFor();
   await page.getByRole('button', { name: 'Back to configuration' }).click();
 
-  await page.getByRole('navigation', { name: 'Primary', exact: true }).getByRole('link', { name: 'Markets' }).click();
-  await page.getByRole('link', { name: 'Open flagship terminal' }).click();
+  await page.getByRole('navigation', { name: 'Primary', exact: true }).getByRole('link', { name: 'Discover' }).click();
+  await page.getByRole('navigation', { name: 'Market feeds' }).getByRole('link', { name: 'Simulation' }).click();
   await page.getByLabel('Amount', { exact: true }).fill('11000');
   await page.getByRole('button', { name: 'Review buy' }).click();
   await page.getByRole('button', { name: 'Execute in simulation' }).click();
@@ -108,14 +108,17 @@ try {
   await page.getByRole('button', { name: 'Execute in simulation' }).click();
   await page.getByText('AMM active', { exact: true }).waitFor();
 
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(endpoint + '/discover');
-  const sourceStatus = await page.locator('.source-line').innerText();
+  const lifecycle = page.locator('.lifecycle-grid');
+  await lifecycle.getByRole('button', { name: 'Watch CFLOW' }).click();
+  await page.getByRole('navigation', { name: 'Market feeds' }).getByRole('button', { name: 'Watchlist' }).click();
+  await lifecycle.getByRole('link', { name: 'Open CFLOW chart' }).waitFor();
+  await page.goto(endpoint + '/markets?source=external');
+  const sourceStatus = await page.getByText('External pool data').innerText();
   await page.waitForFunction(() => !!document.querySelector('tbody tr') || !!document.querySelector('.notice.error'), { timeout: 15_000 });
   const feedRows = await page.locator('tbody tr').count();
   const feedIssue = await page.locator('.notice.error').allTextContents();
-  await page.getByRole('button', { name: 'Watch Counterflow' }).click();
-  await page.getByRole('button', { name: 'Watchlist' }).click();
-  await page.locator('.sample-market').waitFor();
   await page.goto(endpoint + '/settings');
   await page.getByRole('button', { name: 'light', exact: true }).click();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
