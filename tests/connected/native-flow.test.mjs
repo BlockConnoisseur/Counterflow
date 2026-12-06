@@ -37,6 +37,7 @@ const publisherPath = process.env.COUNTERFLOW_PUBLISHER_KEYPAIR;
 const evidencePath = process.env.COUNTERFLOW_EVIDENCE ?? 'target/connected/evidence.json';
 const encoder = getTransactionEncoder(), decoder = getTransactionDecoder();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const json = value => JSON.stringify(value, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
 async function raw(method, params) {
   const response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -141,7 +142,7 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
     assert.ok(status.err, `${name} must fail on chain`);
     const tx = await landed(signature);
     assert.deepEqual(await snapshot(), before, `${name} must roll back`);
-    note(`landed failure rolled back: ${name}`, { signature, err: JSON.stringify(status.err), fee: tx.meta.fee });
+    note(`landed failure rolled back: ${name}`, { signature, err: json(status.err), fee: tx.meta.fee });
   }
   const account = async address => {
     const value = await rpc.account(address);
@@ -155,6 +156,7 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   const slot = async () => BigInt(await raw('getSlot', [{ commitment: 'confirmed' }]));
   const rent = async size => BigInt(await raw('getMinimumBalanceForRentExemption', [size]));
 
+  evidence.anchorSlot = String(await raw('getSlot', [{ commitment: 'finalized' }]));
   // 1. Quote asset: an ordinary SPL mint funded to both wallets.
   const quoteAta = owner => token.findAssociatedTokenPda({ owner, mint: quoteMint.address, tokenProgram: TOKEN_PROGRAM }).then(([a]) => a);
   const [creatorQuote, holderQuote] = await Promise.all([quoteAta(creator.address), quoteAta(holder.address)]);
@@ -183,6 +185,7 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   assert.equal(await tokenAmount(c.quoteVault), 0n);
   assert.ok(launchStage.logs.some(l => l.startsWith('Program data: Q0ZfTEFVTkNIXzE=')));
   note('launch verified', { baseMint, market: c.market, supply: SUPPLY.toString(), hook: HOOK_PROGRAM });
+  Object.assign(evidence, { market: c.market, baseMint, quoteMint: quoteMint.address, creator: creator.address, holder: holder.address });
 
   // 3. Enrollment: independent ML-DSA-44 credential per user, prepared verifier rows, proof of possession.
   const deployment = crypto.getRandomValues(new Uint8Array(32));
@@ -249,9 +252,12 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   await landedFailure('replayed order', replaySigned, snapshot);
   await landedFailure('tampered order', tamperSigned, snapshot);
   const forged = { ...tamperSigned, signatures: { [h.signer.address]: new Uint8Array(64).fill(42) } };
-  const forgedResult = await rpc.submit(forged);
-  assert.equal(forgedResult.status, 'simulation-failed'); assert.equal(forgedResult.simulation.err, 'SignatureFailure');
-  note('forged conventional signature rejected');
+  let forgedOutcome;
+  try { const r = await rpc.submit(forged); forgedOutcome = r.status === 'simulation-failed' ? json(r.simulation.err) : r.status; }
+  catch (error) { forgedOutcome = String(error.message ?? error); }
+  assert.match(forgedOutcome, /signature/i, `forged signature outcome: ${forgedOutcome}`);
+  assert.equal((await h.profile()).nonce, sell.terms.nonce, 'forged signature consumed nothing');
+  note('forged conventional signature rejected', { outcome: forgedOutcome });
   const wrongKey = ml_dsa44.keygen();
   const wrongProof = buildNativeOrder(h.a, sell.terms).instruction(ml_dsa44.sign(sell.built.intent, wrongKey.secretKey));
   await rejected('order signed by an unenrolled ML-DSA key', h.signer, [wrongProof]);

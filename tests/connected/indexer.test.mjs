@@ -1,0 +1,77 @@
+// Finalized indexing of the connected rehearsal (checklist items 4 and 12). Runs after
+// native-flow.test.mjs against the same validator; reads its evidence file.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createFinalizedRpc, validateConfiguration } from '../../packages/indexer/source.mjs';
+import { openIndexerStore, createIngester } from '../../packages/indexer/store.mjs';
+import { createNativeApi } from '../../packages/indexer/api.mjs';
+import { HOOK_PROGRAM, VAULT_PROGRAM } from '../../packages/solana/native-market.ts';
+
+const endpoint = process.env.COUNTERFLOW_RPC, evidencePath = process.env.COUNTERFLOW_EVIDENCE;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function raw(method, params) {
+  const r = await (await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).json();
+  if (r.error) throw new Error(`${method}: ${JSON.stringify(r.error)}`);
+  return r.result;
+}
+
+test('finalized indexer reproduces the connected flow and survives restart', { skip: !(endpoint && evidencePath) && 'connected run not configured', timeout: 15 * 60_000 }, async () => {
+  const evidence = JSON.parse(readFileSync(evidencePath, 'utf8'));
+  assert.ok(evidence.market, 'flow evidence must include the market');
+  const programs = [];
+  for (const program of [VAULT_PROGRAM, HOOK_PROGRAM]) {
+    const info = (await raw('getAccountInfo', [program, { encoding: 'base64', commitment: 'finalized' }])).value;
+    programs.push({ address: program, loader: info.owner, dataSha256: createHash('sha256').update(Buffer.from(info.data[0], 'base64')).digest('hex') });
+  }
+  const anchorSlot = Number(evidence.anchorSlot);
+  const anchor = await raw('getBlock', [anchorSlot, { encoding: 'json', transactionDetails: 'none', rewards: false, commitment: 'finalized', maxSupportedTransactionVersion: 1 }]);
+  const config = validateConfiguration({ version: 1, enabled: true, markets: [],
+    deployment: { endpoint, genesis: evidence.genesis, programs, transactionVersions: [1], v1RuntimeEvidence: 'connected CI rehearsal' },
+    anchor: { slot: anchorSlot, blockhash: anchor.blockhash } });
+  const lastStageSlot = Math.max(...evidence.stages.map(s => s.slot));
+  while (Number(await raw('getSlot', [{ commitment: 'finalized' }])) < lastStageSlot) await sleep(1000);
+
+  const dir = mkdtempSync(join(tmpdir(), 'cf-indexer-'));
+  async function catchUp() {
+    const store = await openIndexerStore(dir, config);
+    const ingester = createIngester(store, createFinalizedRpc(config));
+    for (let i = 0; i < 2000 && store.state.lastSlot < lastStageSlot; i++) {
+      await ingester.tick();
+      assert.ok(!store.blocked, `archive blocked: ${ingester.status.error}`);
+    }
+    assert.ok(store.state.lastSlot >= lastStageSlot, 'indexer reached the last flow slot');
+    return { store, ingester };
+  }
+  const first = await catchUp();
+  const server = createNativeApi({ store: first.store, ingester: first.ingester });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const api = async path => (await fetch(`http://127.0.0.1:${server.address().port}/api/native/v1/${path}`)).json();
+  const market = (await api(`markets/${evidence.market}`)).data;
+  assert.equal(market.market, evidence.market);
+  assert.equal(market.baseMint, evidence.baseMint);
+  const settled = evidence.stages.filter(s => /curve buy|curve sell|AMM buy|AMM sell|creator curve buy|threshold-crossing/.test(s.name));
+  const trades = (await api(`markets/${evidence.market}/trades?limit=200`)).data;
+  assert.equal(trades.length, settled.length, 'every settled order is indexed exactly once');
+  assert.deepEqual(new Set(trades.map(t => t.signature)), new Set(settled.map(s => s.signature)));
+  const status = (await api('status')).data;
+  assert.ok(status.failedTransactions >= 2, 'landed failures are archived but not counted as trades');
+  const epochs = (await api(`markets/${evidence.market}/epochs`)).data;
+  assert.equal(epochs.length, 1);
+  const claims = (await api(`markets/${evidence.market}/claims`)).data;
+  assert.ok(claims.some(c => c.kind === 'creator-claim') && claims.length >= 2, 'creator and holder claims indexed');
+  const candles = (await api(`markets/${evidence.market}/candles?interval=60`)).data;
+  assert.ok(candles.length >= 1);
+  const before = JSON.stringify(first.store.state);
+  server.close(); await first.store.close();
+
+  // Restart from durable storage: same state, no duplicates.
+  const second = await catchUp();
+  await second.ingester.tick();
+  assert.equal(second.store.state.trades.length, trades.length, 'restart does not duplicate trades');
+  assert.equal(JSON.stringify(second.store.state.markets), JSON.stringify(JSON.parse(before).markets));
+  await second.store.close();
+});
