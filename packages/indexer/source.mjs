@@ -15,6 +15,8 @@ export function validateConfiguration(input) {
   if (!input || input.version !== 1 || typeof input.enabled !== 'boolean') throw new Error('Invalid indexer configuration.');
   if (!input.enabled) return { version: 1, enabled: false };
   validateNativeConfiguration(input.deployment);
+  // Release deployments name their reviewed publisher; the public fixture is a development default only.
+  if (input.deployment.rewardPublisher !== undefined) address(input.deployment.rewardPublisher);
   integer(input.anchor?.slot); address(input.anchor?.blockhash);
   if (!Array.isArray(input.markets ?? [])) throw new Error('Invalid market display metadata.');
   return structuredClone(input);
@@ -63,12 +65,12 @@ export function createFinalizedRpc(configuration, fetcher = fetch) {
     const header = await call('getBlock', [slot, { commitment: 'finalized', encoding: 'json', transactionDetails: 'none', rewards: false, maxSupportedTransactionVersion: maxVersion }]);
     if (!header) throw new Error(`Finalized block ${slot} is unavailable; coverage cannot advance.`);
     let transactions = prepared.bySlot.get(slot) ?? [];
-    if (transactions.length > 1) {
-      // Execution order matters for balance projection: take it from the block itself.
+    if (transactions.length) {
+      // Execution order and provenance come from the finalized block's own signature list.
       const order = (await call('getBlock', [slot, { commitment: 'finalized', encoding: 'json', transactionDetails: 'signatures', rewards: false, maxSupportedTransactionVersion: maxVersion }])).signatures;
       const index = new Map(order.map((signature, i) => [signature, i]));
       if (transactions.some(t => !index.has(t.transaction.signatures[0]))) throw new Error('Address-indexed transaction is missing from its finalized block.');
-      transactions = [...transactions].sort((a, b) => index.get(a.transaction.signatures[0]) - index.get(b.transaction.signatures[0]));
+      transactions = transactions.map(t => ({ ...t, blockIndex: index.get(t.transaction.signatures[0]) })).sort((a, b) => a.blockIndex - b.blockIndex);
     }
     const { blockhash, previousBlockhash, parentSlot, blockTime, blockHeight } = header;
     return { blockhash, previousBlockhash, parentSlot, blockTime, blockHeight, transactions };

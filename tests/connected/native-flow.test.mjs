@@ -185,7 +185,7 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   assert.equal(await tokenAmount(c.quoteVault), 0n);
   assert.ok(launchStage.logs.some(l => l.startsWith('Program data: Q0ZfTEFVTkNIXzE=')));
   note('launch verified', { baseMint, market: c.market, supply: SUPPLY.toString(), hook: HOOK_PROGRAM });
-  Object.assign(evidence, { market: c.market, baseMint, quoteMint: quoteMint.address, creator: creator.address, holder: holder.address });
+  Object.assign(evidence, { publisher: publisher.address, market: c.market, baseMint, quoteMint: quoteMint.address, creator: creator.address, holder: holder.address });
 
   // 3. Enrollment: independent ML-DSA-44 credential per user, prepared verifier rows, proof of possession.
   const deployment = crypto.getRandomValues(new Uint8Array(32));
