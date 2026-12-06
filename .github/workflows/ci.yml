@@ -102,3 +102,20 @@ jobs:
             target/connected/*.log
             !target/connected/publisher.json
           if-no-files-found: warn
+
+  native-api-container:
+    name: Native API container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/native-api/Dockerfile -t counterflow-native-api .
+      - name: Disabled deployment serves health and an honest disabled status
+        run: |
+          mkdir -p cfg && echo '{"version":1,"enabled":false,"markets":[]}' > cfg/deployment.json
+          docker run -d --name api -v "$PWD/cfg/deployment.json:/config/deployment.json:ro" -p 127.0.0.1:8788:8788 counterflow-native-api
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8788/healthz && break; sleep 1; done
+          curl -fs http://127.0.0.1:8788/api/native/v1/status | tee status.json
+          grep -q '"freshness":"disabled"' status.json
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8788/api/native/v1/status)" = 405
+          docker logs api
