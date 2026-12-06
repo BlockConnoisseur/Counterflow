@@ -283,6 +283,26 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   assert.equal(await tokenAmount(c.quoteVault), amm.ammQuote + amm.fees);
   assert.equal(await tokenAmount(c.baseVault), amm.ammBase + amm.baseFees + amm.unallocatedBase);
 
+  // Expiry, concurrency and interrupted submission on the real runtime.
+  const stale = await order(h, 'buy', 10n * SCALE);
+  const expired = buildNativeOrder(h.a, { ...stale.terms, expirySlot: (await slot()) - 1n });
+  await rejected('order past its expiry slot', h.signer, [expired.instruction(ml_dsa44.sign(expired.intent, h.credential.secretKey))]);
+  const raceA = await order(h, 'buy', 10n * SCALE), raceB = await order(h, 'buy', 11n * SCALE);
+  assert.equal(raceA.terms.nonce, raceB.terms.nonce);
+  const raceSigned = [];
+  for (const prepared of [raceA, raceB]) raceSigned.push(await signWith(holder, compileNativeV1(holder.address, [prepared.built.instruction(prepared.proof)], await freshLifetime())));
+  const raceSigs = await Promise.all(raceSigned.map(tx => raw('sendTransaction', [getBase64EncodedWireTransaction(tx), { encoding: 'base64', skipPreflight: true, maxRetries: 0 }])));
+  const raceStatus = await Promise.all(raceSigs.map(sig => waitFor(sig)));
+  assert.equal(raceStatus.filter(st => st.err === null).length, 1, 'exactly one same-nonce order lands');
+  assert.equal((await h.profile()).nonce, raceA.terms.nonce + 1n);
+  note('concurrent same-nonce orders: exactly one landed', { errors: raceStatus.map(st => json(st.err)) });
+  const winner = raceSigned[raceStatus.findIndex(st => st.err === null)];
+  const beforeResend = await snapshot();
+  const resend = await raw('sendTransaction', [getBase64EncodedWireTransaction(winner), { encoding: 'base64', skipPreflight: true, maxRetries: 0 }]).catch(error => error.message);
+  await sleep(3000);
+  assert.deepEqual(await snapshot(), beforeResend, 'resubmitting a landed transaction executes nothing');
+  note('resubmission of a landed transaction is a no-op', { response: String(resend).slice(0, 120) });
+
   // 8. Withdrawals: protected quote and base exits to the owner's wallet.
   const quoteOut = 1_000n * SCALE, baseOut = (await tokenAmount(h.a.baseUser)) / 4n;
   let p = await h.profile();
@@ -311,6 +331,14 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   assert.ok(directResult.simulation.logs.some(l => l.includes(`Program ${HOOK_PROGRAM} failed`) || l.includes(`Program ${HOOK_PROGRAM} consumed`)), 'failure comes from the hook');
   note('direct Token-2022 transfer without permit rejected by hook', { logs: directResult.simulation.logs.filter(l => l.includes(HOOK_PROGRAM) || l.includes('Error')).slice(-4) });
   note('withdrawn base tokens in an ordinary wallet cannot move without a vault permit (by design; see checklist item 7)');
+  // Wallet-held tokens remain movable only through an ML-DSA-authorized vault transfer.
+  p = await h.profile();
+  const back = await buildNativeTransfer(h.a, { ...p, operation: 'transfer', source: h.funding.walletBase, destination: h.a.baseUser,
+    amount: 1_000n, expirySlot: (await slot()) + 150n });
+  const custodyBefore = await tokenAmount(h.a.baseUser);
+  await stage('protected transfer from wallet back to custody', holder, [back.instruction(ml_dsa44.sign(back.intent, h.credential.secretKey))]);
+  assert.equal(await tokenAmount(h.a.baseUser), custodyBefore + 1_000n);
+  assert.equal(await tokenAmount(h.funding.walletBase), baseOut - 1_000n);
 
   // 9. Creator claim (both fee assets into the creator's protected custody).
   const cu = users.creator;
