@@ -119,3 +119,23 @@ jobs:
           grep -q '"freshness":"disabled"' status.json
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8788/api/native/v1/status)" = 405
           docker logs api
+
+  browser:
+    name: Browser routes, overflow and accessibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - name: Serve production build
+        run: |
+          nohup npm run preview > preview.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://localhost:3000/ >/dev/null && break; sleep 1; done
+      - name: Route, viewport, axe and sample-flow checks
+        run: COUNTERFLOW_CHROMIUM="$(command -v google-chrome || command -v chromium)" COUNTERFLOW_BROWSER_OUTPUT="$PWD/browser-evidence" npm run test:browser
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: browser-evidence, path: browser-evidence, if-no-files-found: warn }
