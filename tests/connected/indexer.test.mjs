@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { getAddressDecoder } from '@solana/kit';
 import { createFinalizedRpc, validateConfiguration } from '../../packages/indexer/source.mjs';
 import { openIndexerStore, createIngester } from '../../packages/indexer/store.mjs';
 import { createNativeApi } from '../../packages/indexer/api.mjs';
@@ -25,7 +26,14 @@ test('finalized indexer reproduces the connected flow and survives restart', { s
   const programs = [];
   for (const program of [VAULT_PROGRAM, HOOK_PROGRAM]) {
     const info = (await raw('getAccountInfo', [program, { encoding: 'base64', commitment: 'finalized' }])).value;
-    programs.push({ address: program, loader: info.owner, dataSha256: createHash('sha256').update(Buffer.from(info.data[0], 'base64')).digest('hex') });
+    const bytes = Buffer.from(info.data[0], 'base64');
+    const identity = { address: program, loader: info.owner, dataSha256: createHash('sha256').update(bytes).digest('hex') };
+    if (info.owner === 'BPFLoaderUpgradeab1e11111111111111111111111') {
+      const programData = getAddressDecoder().decode(bytes.subarray(4, 36));
+      const code = (await raw('getAccountInfo', [programData, { encoding: 'base64', commitment: 'finalized' }])).value;
+      identity.programData = { address: programData, dataSha256: createHash('sha256').update(Buffer.from(code.data[0], 'base64')).digest('hex') };
+    }
+    programs.push(identity);
   }
   const anchorSlot = Number(evidence.anchorSlot);
   const anchor = await raw('getBlock', [anchorSlot, { encoding: 'json', transactionDetails: 'none', rewards: false, commitment: 'finalized', maxSupportedTransactionVersion: 1 }]);
