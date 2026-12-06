@@ -60,6 +60,9 @@ done
 solana -u "$rpc" feature status txv1aq4pp281K9um3tnPgkfX8UqtFT6wcVW3hNezGLL | tee "$run/feature-tx-v1.txt"
 grep -q "active" "$run/feature-tx-v1.txt" || { echo "Transaction V1 is not active on this validator" >&2; exit 1; }
 
-COUNTERFLOW_RPC="$rpc" COUNTERFLOW_PUBLISHER_KEYPAIR="$publisher" COUNTERFLOW_EVIDENCE="$run/evidence.json" \
-  node --test --test-concurrency=1 --test-reporter=spec tests/connected/native-flow.test.mjs tests/connected/indexer.test.mjs 2>&1 | tee "$run/connected.log"
+export COUNTERFLOW_RPC="$rpc" COUNTERFLOW_PUBLISHER_KEYPAIR="$publisher" COUNTERFLOW_EVIDENCE="$run/evidence.json"
+# Sequential: the indexer check consumes the flow's evidence and finalized blocks.
+node --test --test-reporter=spec tests/connected/native-flow.test.mjs 2>&1 | tee "$run/connected.log"
+[[ "${PIPESTATUS[0]}" -eq 0 ]] || exit 1
+node --test --test-reporter=spec tests/connected/indexer.test.mjs 2>&1 | tee -a "$run/connected.log"
 exit "${PIPESTATUS[0]}"
