@@ -297,6 +297,7 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   assert.equal((await h.profile()).nonce, raceA.terms.nonce + 1n);
   note('concurrent same-nonce orders: exactly one landed', { errors: raceStatus.map(st => json(st.err)) });
   const winner = raceSigned[raceStatus.findIndex(st => st.err === null)];
+  evidence.extraTrades = [raceSigs[raceStatus.findIndex(st => st.err === null)]];
   const beforeResend = await snapshot();
   const resend = await raw('sendTransaction', [getBase64EncodedWireTransaction(winner), { encoding: 'base64', skipPreflight: true, maxRetries: 0 }]).catch(error => error.message);
   await sleep(3000);

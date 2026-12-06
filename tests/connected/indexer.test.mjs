@@ -66,6 +66,7 @@ test('finalized indexer reproduces the connected flow and survives restart', { s
   assert.equal(market.market, evidence.market);
   assert.equal(market.baseMint, evidence.baseMint);
   const settled = evidence.stages.filter(s => /curve buy|curve sell|AMM buy|AMM sell|creator curve buy|threshold-crossing/.test(s.name));
+  for (const signature of evidence.extraTrades ?? []) settled.push({ name: 'race winner', signature });
   trades = (await api(`markets/${evidence.market}/trades?limit=200`)).data;
   assert.equal(trades.length, settled.length, `every settled order is indexed exactly once: ${JSON.stringify(trades.map(t => t.signature))} vs ${JSON.stringify(settled.map(s => s.name))}`);
   assert.deepEqual(new Set(trades.map(t => t.signature)), new Set(settled.map(s => s.signature)));
