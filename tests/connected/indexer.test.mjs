@@ -57,29 +57,52 @@ test('finalized indexer reproduces the connected flow and survives restart', { s
   const first = await catchUp();
   const server = createNativeApi({ store: first.store, ingester: first.ingester });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
+  let trades;
+  try {
   const api = async path => (await fetch(`http://127.0.0.1:${server.address().port}/api/native/v1/${path}`)).json();
-  const market = (await api(`markets/${evidence.market}`)).data;
+  const marketResponse = await api(`markets/${evidence.market}`);
+  const market = marketResponse.data;
+  assert.ok(market, `market missing from API: ${JSON.stringify(marketResponse).slice(0, 600)}`);
   assert.equal(market.market, evidence.market);
   assert.equal(market.baseMint, evidence.baseMint);
   const settled = evidence.stages.filter(s => /curve buy|curve sell|AMM buy|AMM sell|creator curve buy|threshold-crossing/.test(s.name));
-  const trades = (await api(`markets/${evidence.market}/trades?limit=200`)).data;
-  assert.equal(trades.length, settled.length, 'every settled order is indexed exactly once');
+  trades = (await api(`markets/${evidence.market}/trades?limit=200`)).data;
+  assert.equal(trades.length, settled.length, `every settled order is indexed exactly once: ${JSON.stringify(trades.map(t => t.signature))} vs ${JSON.stringify(settled.map(s => s.name))}`);
   assert.deepEqual(new Set(trades.map(t => t.signature)), new Set(settled.map(s => s.signature)));
   const status = (await api('status')).data;
-  assert.ok(status.failedTransactions >= 2, 'landed failures are archived but not counted as trades');
+  assert.ok(status.failedTransactions >= 2, `landed failures are archived but not counted as trades: ${JSON.stringify(status)}`);
   const epochs = (await api(`markets/${evidence.market}/epochs`)).data;
-  assert.equal(epochs.length, 1);
+  assert.equal(epochs.length, 1, JSON.stringify(epochs));
   const claims = (await api(`markets/${evidence.market}/claims`)).data;
-  assert.ok(claims.some(c => c.kind === 'creator-claim') && claims.length >= 2, 'creator and holder claims indexed');
+  assert.ok(claims.some(c => c.kind === 'creator-claim') && claims.length >= 2, `creator and holder claims indexed: ${JSON.stringify(claims)}`);
   const candles = (await api(`markets/${evidence.market}/candles?interval=60`)).data;
   assert.ok(candles.length >= 1);
+  } finally { server.closeAllConnections(); server.close(); }
   const before = JSON.stringify(first.store.state);
-  server.close(); await first.store.close();
+  await first.store.close();
 
   // Restart from durable storage: same state, no duplicates.
   const second = await catchUp();
   await second.ingester.tick();
   assert.equal(second.store.state.trades.length, trades.length, 'restart does not duplicate trades');
   assert.equal(JSON.stringify(second.store.state.markets), JSON.stringify(JSON.parse(before).markets));
+  const fullState = JSON.stringify(second.store.state);
   await second.store.close();
+
+  // Production mode: headers for every slot plus address-indexed transactions only.
+  // It must reproduce the full-block projection exactly.
+  const filteredConfig = { ...config, ingestion: { mode: 'filtered' } };
+  const fdir = mkdtempSync(join(tmpdir(), 'cf-indexer-filtered-'));
+  const fstore = await openIndexerStore(fdir, filteredConfig);
+  const fingester = createIngester(fstore, createFinalizedRpc(filteredConfig));
+  for (let i = 0; i < 2000 && fstore.state.lastSlot < JSON.parse(fullState).lastSlot; i++) {
+    await fingester.tick(); assert.ok(!fstore.blocked, `filtered archive blocked: ${fingester.status.error}`);
+  }
+  const f = fstore.state, full = JSON.parse(fullState);
+  const upTo = s => JSON.stringify(s);
+  assert.equal(upTo(f.markets), upTo(full.markets), 'filtered markets equal full-block markets');
+  assert.equal(upTo(f.trades), upTo(full.trades), 'filtered trades equal full-block trades');
+  assert.equal(upTo(f.claims), upTo(full.claims), 'filtered claims equal full-block claims');
+  assert.equal(upTo(f.epochs), upTo(full.epochs), 'filtered epochs equal full-block epochs');
+  await fstore.close();
 });
