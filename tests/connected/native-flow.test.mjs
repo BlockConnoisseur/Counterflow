@@ -233,11 +233,19 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
 
   // Replay, tamper, forged signature and rollback on a real runtime.
   const sell = await order(h, 'sell', (await tokenAmount(h.a.baseUser)) / 5n);
-  const tampered = buildNativeOrder({ ...h.a, quoteUser: users.creator.a.quoteUser }, sell.terms).instruction(sell.proof);
+  // Same-owner substitute account reaches the ML-DSA intent binding (Custom 6); a foreign account fails ownership first.
+  const alternate = await generateKeyPairSigner();
+  await stage('alternate quote account owned by the holder profile', holder, [
+    getCreateAccountInstruction({ payer: holder, newAccount: alternate, space: token.getTokenSize(), lamports: await rent(token.getTokenSize()), programAddress: TOKEN_PROGRAM }),
+    token.getInitializeAccount3Instruction({ account: alternate.address, mint: quoteMint.address, owner: h.a.profile }),
+  ], [alternate]);
+  const tampered = buildNativeOrder({ ...h.a, quoteUser: alternate.address }, sell.terms).instruction(sell.proof);
   const tamperSigned = await rejected('changed destination under the same ML-DSA proof', h.signer, [tampered], 6);
+  const foreign = buildNativeOrder({ ...h.a, quoteUser: users.creator.a.quoteUser }, sell.terms).instruction(sell.proof);
+  await rejected('destination owned by another profile', h.signer, [foreign]);
   const replaySigned = await rejected('replayed curve buy (consumed nonce)', h.signer, [firstBuy.built.instruction(firstBuy.proof)], 2);
   const snapshot = async () => ({ market: await market(), base: await tokenAmount(h.a.baseUser), quote: await tokenAmount(h.a.quoteUser),
-    nonce: (await h.profile()).nonce, other: await tokenAmount(users.creator.a.quoteUser) });
+    nonce: (await h.profile()).nonce, other: await tokenAmount(users.creator.a.quoteUser), alternate: await tokenAmount(alternate.address) });
   await landedFailure('replayed order', replaySigned, snapshot);
   await landedFailure('tampered order', tamperSigned, snapshot);
   const forged = { ...tamperSigned, signatures: { [h.signer.address]: new Uint8Array(64).fill(42) } };
