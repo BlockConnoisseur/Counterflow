@@ -10,8 +10,28 @@ use solana_sha256_hasher::hashv;
 
 pub const EPOCH_SEED: &[u8] = b"cf-reward-epoch";
 pub const CLAIM_SEED: &[u8] = b"cf-holder-claim";
-// Local fixture identity only. Production governance requires a separate reviewed release.
-pub const PUBLISHER: Pubkey = solana_program::pubkey!("92CudvFbL7Tyw2RkWC7NU1ehdNBSjy8FEG1TsJaN8wgz");
+/// Publicly known local fixture identity. Never valid in a `production` build.
+pub const FIXTURE_PUBLISHER: Pubkey = solana_program::pubkey!("92CudvFbL7Tyw2RkWC7NU1ehdNBSjy8FEG1TsJaN8wgz");
+/// Reward-root publisher, fixed at compile time from `COUNTERFLOW_REWARD_PUBLISHER`
+/// (base58). Without it, development builds use the fixture identity.
+pub const PUBLISHER: Pubkey = match option_env!("COUNTERFLOW_REWARD_PUBLISHER") {
+    Some(key) => Pubkey::from_str_const(key),
+    None => FIXTURE_PUBLISHER,
+};
+const fn same_key(a: &Pubkey, b: &Pubkey) -> bool {
+    let (a, b) = (a.as_array(), b.as_array());
+    let mut i = 0;
+    while i < 32 { if a[i] != b[i] { return false; } i += 1; }
+    true
+}
+// A release build must name a reviewed publisher and may never fall back to the fixture.
+#[cfg(feature = "production")]
+const _: () = {
+    assert!(option_env!("COUNTERFLOW_REWARD_PUBLISHER").is_some(), "production builds require COUNTERFLOW_REWARD_PUBLISHER");
+    assert!(!same_key(&PUBLISHER, &FIXTURE_PUBLISHER), "production builds must not use the public fixture reward publisher");
+};
+#[cfg(not(feature = "production"))]
+const _: bool = same_key(&PUBLISHER, &FIXTURE_PUBLISHER);
 const EPOCH_LEN: usize = 152;
 const EPOCH_DOMAIN: &[u8; 8] = b"CFEPOCH1";
 const CLAIM_DOMAIN: &[u8; 8] = b"CFCLAIM1";

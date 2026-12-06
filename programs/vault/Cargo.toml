@@ -11,6 +11,8 @@ crate-type = ["cdylib", "lib"]
 no-entrypoint = []
 custom-heap = []
 custom-panic = []
+# Release builds: requires COUNTERFLOW_REWARD_PUBLISHER and rejects the public fixture key.
+production = []
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

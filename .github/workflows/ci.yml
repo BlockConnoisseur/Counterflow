@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'ci/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AGAVE_VERSION: v4.3.2
+  AGAVE_SHA256: 5c9599d7fa397375df69d58e8d4f550ee45463dd6d1ecad9e5a1f053ce8e0933
+  PLATFORM_TOOLS: v1.57
+
+jobs:
+  web:
+    name: Build, protocol, indexer, wallet
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm run test:indexer
+      - run: npm run test:wallet-client
+      - run: npm run test:turnkey
+      - run: npm run test:fee-parity
+
+  native:
+    name: SBF programs, Mollusk and LiteSVM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/solana
+            ~/.cargo/registry
+            tests/runtime/target
+          key: native-${{ env.AGAVE_VERSION }}-${{ env.PLATFORM_TOOLS }}-${{ hashFiles('**/Cargo.lock') }}
+      - name: Install pinned Agave release
+        run: |
+          curl -fsSL --retry 3 -o agave.tar.bz2 "https://github.com/anza-xyz/agave/releases/download/$AGAVE_VERSION/solana-release-x86_64-unknown-linux-gnu.tar.bz2"
+          echo "$AGAVE_SHA256  agave.tar.bz2" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/agave" && tar -xjf agave.tar.bz2 -C "$RUNNER_TEMP/agave" && rm agave.tar.bz2
+          echo "$RUNNER_TEMP/agave/solana-release/bin" >> "$GITHUB_PATH"
+      - name: Build SBF programs (development publisher)
+        run: |
+          for program in transfer-hook vault; do
+            cargo-build-sbf --tools-version "$PLATFORM_TOOLS" --arch v3 --manifest-path "programs/$program/Cargo.toml" --sbf-out-dir target/sbf-runtime -- --locked
+          done
+          sha256sum target/sbf-runtime/*.so
+      - name: Release build refuses the fixture publisher
+        run: |
+          if COUNTERFLOW_REWARD_PUBLISHER=92CudvFbL7Tyw2RkWC7NU1ehdNBSjy8FEG1TsJaN8wgz cargo check --locked --manifest-path programs/vault/Cargo.toml --features production 2>err.txt; then
+            echo "production build accepted the public fixture publisher" >&2; exit 1
+          fi
+          grep -q "must not use the public fixture reward publisher" err.txt
+      - name: Mollusk compiled-program tests
+        run: SBF_OUT_DIR="$PWD/target/sbf-runtime" cargo test --locked --manifest-path tests/runtime/Cargo.toml -- --test-threads=1
+      - run: npm ci
+      - name: Native client (LiteSVM signed v1 flow)
+        run: COUNTERFLOW_SBF_DIR=target/sbf-runtime npm run test:native-client
+
+  connected:
+    name: Connected flow on solana-test-validator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/solana
+            ~/.cargo/registry
+          key: connected-${{ env.AGAVE_VERSION }}-${{ env.PLATFORM_TOOLS }}-${{ hashFiles('**/Cargo.lock') }}
+      - run: npm ci
+      - name: Validator rehearsal
+        run: bash scripts/development/run-connected-validator.sh
+      - name: Evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: connected-evidence
+          path: |
+            target/connected/*.json
+            target/connected/*.txt
+            target/connected/*.log
+            !target/connected/publisher.json
+          if-no-files-found: warn
