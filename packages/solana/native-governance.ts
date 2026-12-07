@@ -7,6 +7,8 @@ import { integerBytes, ix, join, publicKey, ro, rw, signer, utf8 } from './nativ
  * One compiled governor proposes with its ML-DSA key; other governors approve the same intent with
  * theirs. Once the compiled threshold is met, a timelock starts. A due proposal can be executed by
  * anyone, and only to the exact buffer bytes that were approved. Any one governor can cancel.
+ * A proposal lapses after its lifetime. Execution never grows the program: when the approved ELF
+ * needs more room, send `extendProgramData` first and execute in a later slot.
  */
 export const LOADER_V3 = address('BPFLoaderUpgradeab1e11111111111111111111111');
 export const RENT_SYSVAR = address('SysvarRent111111111111111111111111111111111');
@@ -73,16 +75,32 @@ export async function executeUpgrade(executor: Address, proposer: Address, targe
     ro(RENT_SYSVAR), ro(CLOCK_SYSVAR), ro(SYSTEM_PROGRAM), ro(LOADER_V3)]);
 }
 
+/**
+ * The loader's own top-level `ExtendProgram` (anyone may pay for it). The loader refuses an upgrade
+ * in the slot of an extension, and programs cannot call this instruction, so it is a separate
+ * transaction before `executeUpgrade`. Extensions are at least 10,240 bytes.
+ */
+export async function extendProgramData(payer: Address, target: Address, additionalBytes: number) {
+  checkTarget(target);
+  if (!Number.isInteger(additionalBytes) || additionalBytes < 10_240) throw new Error('The loader extends a program by at least 10,240 bytes.');
+  const data = new Uint8Array(8), view = new DataView(data.buffer);
+  view.setUint32(0, 6, true); view.setUint32(4, additionalBytes, true);
+  return { programAddress: LOADER_V3, data, accounts: [rw(await programDataAddress(target)), rw(target), ro(SYSTEM_PROGRAM), signer(payer)] };
+}
+
+/** Bytes the program-data account still lacks for this buffer (0 when it already fits). */
+export const upgradeShortfall = (programDataLength: number, bufferLength: number) => Math.max(0, bufferLength - 37 + 45 - programDataLength);
+
 export function decodeUpgradeProposal(account: Account) {
   const d = account.data;
-  if (account.programAddress !== VAULT_PROGRAM || d.length !== 115 || new TextDecoder().decode(d.slice(0, 8)) !== 'CFUPG002') {
+  if (account.programAddress !== VAULT_PROGRAM || d.length !== 123 || new TextDecoder().decode(d.slice(0, 8)) !== 'CFUPG002') {
     throw new Error('Not a Counterflow upgrade proposal.');
   }
   const key = (offset: number) => getAddressDecoder().decode(Uint8Array.from(d.slice(offset, offset + 32)));
-  const due = new DataView(d.buffer, d.byteOffset, d.byteLength).getBigUint64(105, true);
+  const view = new DataView(d.buffer, d.byteOffset, d.byteLength), due = view.getBigUint64(105, true);
   const approvals = d[114];
   return { action: d[8] as UpgradeAction, target: key(9), buffer: key(41), bufferHash: Uint8Array.from(d.slice(73, 105)),
     // null until the threshold is met: the timelock has not started.
-    dueSlot: due === 2n ** 64n - 1n ? null : due, proposerIndex: d[113], approvals,
+    dueSlot: due === 2n ** 64n - 1n ? null : due, proposerIndex: d[113], approvals, openedSlot: view.getBigUint64(115, true),
     approvalCount: [...approvals.toString(2)].filter(bit => bit === '1').length };
 }

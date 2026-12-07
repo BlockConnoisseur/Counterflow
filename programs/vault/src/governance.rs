@@ -6,7 +6,13 @@
 //!   so users can see it and leave first.
 //!
 //! Any single governor can cancel a pending proposal (a veto). Execution is permissionless once
-//! due, and it upgrades only to the exact buffer bytes approved.
+//! due, and it upgrades only to the exact buffer bytes approved. A proposal lapses
+//! `LIFETIME_SLOTS` after it was opened, so old approvals cannot be completed much later.
+//!
+//! Growing a program: the loader (Agave 4.x) has no extend instruction a program may call, and it
+//! refuses an upgrade in the slot of an extension. So `execute` never extends. When the approved
+//! ELF needs more room, anyone first sends the loader's own `ExtendProgram` as a top-level
+//! instruction, then executes in a later slot.
 use counterflow_authorization::{SIGNATURE_BYTES, UpgradeAction, UpgradeIntent};
 use counterflow_runtime_common::{HOOK_ID, VAULT_ID, create_pda};
 use solana_program::{
@@ -67,6 +73,9 @@ pub const DELAY_SLOTS: u64 = match option_env!("COUNTERFLOW_UPGRADE_DELAY_SLOTS"
     Some(value) => super::recovery::parse_slots(value),
     None => 64,
 };
+/// A proposal can gather approvals and be executed only this long after it was opened:
+/// three timelocks plus about a day. After that it can only be cancelled.
+pub const LIFETIME_SLOTS: u64 = DELAY_SLOTS.saturating_mul(3).saturating_add(216_000);
 /// About two days at 400 ms slots: long enough for users to notice a proposal and withdraw.
 #[cfg_attr(not(feature = "production"), allow(dead_code))]
 pub const MIN_PRODUCTION_DELAY_SLOTS: u64 = 432_000;
@@ -97,20 +106,25 @@ const fn same_key(a: &Pubkey, b: &Pubkey) -> bool {
 fn governor_index(key: &Pubkey) -> Option<usize> { GOVERNORS[..GOVERNOR_COUNT].iter().position(|g| g == key) }
 
 const PROPOSAL_DOMAIN: &[u8; 8] = b"CFUPG002";
-/// domain || action || target || buffer || buffer hash || due slot || proposer index || approval bits.
-/// The due slot stays `NOT_DUE` until the threshold is met.
-const PROPOSAL_LEN: usize = 8 + 1 + 3 * 32 + 8 + 1 + 1;
+/// domain || action || target || buffer || buffer hash || due slot || proposer index ||
+/// approval bits || opened slot. The due slot stays `NOT_DUE` until the threshold is met.
+const PROPOSAL_LEN: usize = 8 + 1 + 3 * 32 + 8 + 1 + 1 + 8;
 const NOT_DUE: u64 = u64::MAX;
-/// Custom errors: 130 timelock running, 131 buffer changed, 132 already approved, 133 below threshold.
+/// Custom errors: 130 timelock running, 131 buffer changed, 132 already approved,
+/// 133 below threshold, 134 program data too small (extend first), 135 proposal lapsed.
 const ALREADY_APPROVED: u32 = 132;
 const BELOW_THRESHOLD: u32 = 133;
+const EXTEND_FIRST: u32 = 134;
+const LAPSED: u32 = 135;
 /// Loader v3 instruction indices (bincode u32) and the buffer header (state 1, Some(authority)).
 const LOADER_UPGRADE: u32 = 3;
 const LOADER_SET_AUTHORITY: u32 = 4;
-const LOADER_EXTEND_CHECKED: u32 = 9;
 const BUFFER_HEADER: usize = 37;
 const PROGRAM_DATA_HEADER: usize = 45;
-const MIN_EXTEND: u32 = 10_240;
+
+const _: () = assert!(LIFETIME_SLOTS > DELAY_SLOTS, "a proposal must outlive its own timelock");
+/// True once a proposal is older than its lifetime.
+fn lapsed(opened: u64, now: u64) -> bool { now > opened.saturating_add(LIFETIME_SLOTS) }
 
 fn invalid() -> ProgramError { ProgramError::InvalidAccountData }
 
@@ -186,6 +200,7 @@ pub(super) fn propose(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResul
         &[PROPOSAL_SEED, target.key.as_ref(), buffer.key.as_ref(), &[bump]])?;
     let approvals = 1u8 << index;
     let due = due_after(approvals)?;
+    let opened = Clock::get()?.slot;
     let mut data = proposal.try_borrow_mut_data()?;
     data[..8].copy_from_slice(PROPOSAL_DOMAIN);
     data[8] = action as u8;
@@ -195,12 +210,13 @@ pub(super) fn propose(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResul
     data[105..113].copy_from_slice(&due.to_le_bytes());
     data[113] = index as u8;
     data[114] = approvals;
+    data[115..123].copy_from_slice(&opened.to_le_bytes());
     sol_log_data(&[b"CF_UPGRADE_PROPOSED", &[action as u8], target.key.as_ref(), buffer.key.as_ref(), &hash, &due.to_le_bytes()]);
     sol_log_data(&[b"CF_UPGRADE_APPROVED", target.key.as_ref(), buffer.key.as_ref(), governor.key.as_ref(), &[approvals], &due.to_le_bytes()]);
     Ok(())
 }
 
-struct Proposal { action: u8, target: Pubkey, buffer: Pubkey, hash: [u8; 32], due: u64, proposer: usize, approvals: u8 }
+struct Proposal { action: u8, target: Pubkey, buffer: Pubkey, hash: [u8; 32], due: u64, proposer: usize, approvals: u8, opened: u64 }
 
 fn load(proposal: &AccountInfo<'_>) -> Result<Proposal, ProgramError> {
     if proposal.owner != &VAULT_ID || !proposal.is_writable { return Err(invalid()); }
@@ -214,6 +230,7 @@ fn load(proposal: &AccountInfo<'_>) -> Result<Proposal, ProgramError> {
         due: super::read_u64(&data[105..113])?,
         proposer: data[113] as usize,
         approvals: data[114],
+        opened: super::read_u64(&data[115..123])?,
     };
     let known = ((1u16 << GOVERNOR_COUNT) - 1) as u8;
     if value.proposer >= GOVERNOR_COUNT || value.approvals & !known != 0 || value.approvals & (1 << value.proposer) == 0 {
@@ -234,6 +251,7 @@ pub(super) fn approve(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResul
     let [governor, profile, proposal, buffer] = accounts else { return Err(ProgramError::NotEnoughAccountKeys); };
     if args.len() != SIGNATURE_BYTES { return Err(ProgramError::InvalidInstructionData); }
     let value = load(proposal)?;
+    if lapsed(value.opened, Clock::get()?.slot) { return Err(ProgramError::Custom(LAPSED)); }
     let action = proposal_action(value.action)?;
     if buffer.key != &value.buffer { return Err(ProgramError::InvalidArgument); }
     if action == UpgradeAction::Upgrade && buffer_hash(buffer)? != value.hash { return Err(ProgramError::Custom(131)); }
@@ -263,7 +281,8 @@ pub(super) fn cancel(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResult
 /// Accounts: [executor (signer, w), governor (w), proposal (w), authority PDA, program data (w),
 /// target program (w), buffer (w), rent sysvar, clock sysvar, system program, loader].
 /// Anyone may execute a due proposal. `governor` is the proposer, who receives the buffer and
-/// proposal rent; the executor pays any program-data extension.
+/// proposal rent. The program data must already be large enough for the approved ELF (error 134
+/// otherwise): extend it with the loader's top-level `ExtendProgram` in an earlier slot.
 pub(super) fn execute(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResult {
     let [executor, governor, proposal, authority_info, program_data, target, buffer, rent, clock, system, loader] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
@@ -273,7 +292,9 @@ pub(super) fn execute(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResul
     let value = load(proposal)?;
     if governor.key != &GOVERNORS[value.proposer] || !governor.is_writable { return Err(ProgramError::IllegalOwner); }
     if (value.approvals.count_ones() as usize) < THRESHOLD || value.due == NOT_DUE { return Err(ProgramError::Custom(BELOW_THRESHOLD)); }
-    if Clock::get()?.slot < value.due { return Err(ProgramError::Custom(130)); }
+    let now = Clock::get()?.slot;
+    if now < value.due { return Err(ProgramError::Custom(130)); }
+    if lapsed(value.opened, now) { return Err(ProgramError::Custom(LAPSED)); }
     let (pda, bump) = authority();
     if authority_info.key != &pda || target.key != &value.target || loader.key != &LOADER
         || rent.key != &sysvar::rent::ID || clock.key != &sysvar::clock::ID || system.key != &solana_system_interface::program::ID
@@ -285,17 +306,12 @@ pub(super) fn execute(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResul
         authority_info.clone(), executor.clone(), system.clone(), loader.clone()];
     if value.action == UpgradeAction::Upgrade as u8 {
         if buffer.key != &value.buffer || buffer_hash(buffer)? != value.hash { return Err(ProgramError::Custom(131)); }
-        // Grow program data first when the new ELF is larger (the loader refuses less than 10 KiB).
+        // The loader cannot be asked to extend from here, and it refuses to upgrade in the slot
+        // of an extension, so a larger ELF needs a separate top-level ExtendProgram first.
         let needed = buffer.data_len() - BUFFER_HEADER + PROGRAM_DATA_HEADER;
         if needed > program_data.data_len() {
-            let more = u32::try_from(needed - program_data.data_len()).map_err(|_| invalid())?.max(MIN_EXTEND);
-            let mut data = LOADER_EXTEND_CHECKED.to_le_bytes().to_vec();
-            data.extend_from_slice(&more.to_le_bytes());
-            invoke_signed(&Instruction { program_id: LOADER, data, accounts: vec![
-                AccountMeta::new(*program_data.key, false), AccountMeta::new(*target.key, false),
-                AccountMeta::new_readonly(pda, true), AccountMeta::new_readonly(*system.key, false),
-                AccountMeta::new(*executor.key, true),
-            ] }, &infos, &[seeds])?;
+            solana_program::msg!("program data too small: extend by {} bytes, then execute in a later slot", needed - program_data.data_len());
+            return Err(ProgramError::Custom(EXTEND_FIRST));
         }
         invoke_signed(&Instruction { program_id: LOADER, data: LOADER_UPGRADE.to_le_bytes().to_vec(), accounts: vec![
             AccountMeta::new(*program_data.key, false), AccountMeta::new(*target.key, false),
@@ -314,4 +330,24 @@ pub(super) fn execute(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResul
     super::credential::close(proposal, governor)?;
     sol_log_data(&[b"CF_UPGRADE_EXECUTED", &[value.action], value.target.as_ref(), value.buffer.as_ref(), &value.hash]);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn proposals_lapse_after_their_lifetime() {
+        assert!(!lapsed(100, 100));
+        assert!(!lapsed(100, 100 + LIFETIME_SLOTS));
+        assert!(lapsed(100, 101 + LIFETIME_SLOTS));
+        assert!(!lapsed(u64::MAX - 1, u64::MAX), "no overflow near the end of the slot range");
+    }
+
+    #[test]
+    fn compiled_governors_are_found_by_key_only() {
+        assert_eq!(governor_index(&GOVERNORS[0]), Some(0));
+        assert_eq!(governor_index(&Pubkey::new_from_array([0; 32])), None, "an unused slot is not a governor");
+        assert_eq!(governor_index(&Pubkey::new_from_array([9; 32])), None);
+    }
 }

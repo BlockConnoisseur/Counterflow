@@ -152,6 +152,7 @@ jobs:
             !target/connected/governor-*.json
             !target/connected/buffer-payer.json
             !target/connected/*.participants.json
+            !target/connected/governance-identity.json
           if-no-files-found: warn
 
   native-api-container:

@@ -36,21 +36,31 @@ test('governance refuses foreign targets, wrong proofs and buffers not owned by 
 });
 
 test('multisig approvals carry the buffer, and proposals decode their approval state', async () => {
-  const { approveUpgrade, decodeUpgradeProposal, upgradeProposalAddress } = await import('../../packages/solana/native-governance.ts');
+  const { approveUpgrade, decodeUpgradeProposal, extendProgramData, programDataAddress, upgradeProposalAddress, upgradeShortfall } = await import('../../packages/solana/native-governance.ts');
   const governor = (await generateKeyPairSigner()).address, buffer = (await generateKeyPairSigner()).address;
   await assert.rejects(approveUpgrade(governor, HOOK_PROGRAM, buffer, new Uint8Array(64)), /ML-DSA-44/);
   await assert.rejects(approveUpgrade(governor, governor, buffer, new Uint8Array(2420)), /only upgrade/);
   const approval = await approveUpgrade(governor, HOOK_PROGRAM, buffer, new Uint8Array(2420));
   assert.equal(new TextDecoder().decode(approval.data.slice(0, 8)), 'CFUPGA01');
   assert.deepEqual(approval.accounts.map(a => a.address), [governor, approval.accounts[1].address, await upgradeProposalAddress(HOOK_PROGRAM, buffer), buffer]);
-  const data = new Uint8Array(115);
+  const data = new Uint8Array(123);
   data.set(new TextEncoder().encode('CFUPG002')); data[8] = 1;
   data.set(enc.encode(HOOK_PROGRAM), 9); data.set(enc.encode(buffer), 41);
   new DataView(data.buffer).setBigUint64(105, 2n ** 64n - 1n, true); data[113] = 0; data[114] = 0b001;
+  new DataView(data.buffer).setBigUint64(115, 777n, true);
   const pending = decodeUpgradeProposal({ address: buffer, programAddress: VAULT_PROGRAM, data });
-  assert.equal(pending.dueSlot, null); assert.equal(pending.approvalCount, 1);
+  assert.equal(pending.dueSlot, null); assert.equal(pending.approvalCount, 1); assert.equal(pending.openedSlot, 777n);
   new DataView(data.buffer).setBigUint64(105, 900n, true); data[114] = 0b101;
   const due = decodeUpgradeProposal({ address: buffer, programAddress: VAULT_PROGRAM, data });
   assert.equal(due.dueSlot, 900n); assert.equal(due.approvalCount, 2);
-  assert.throws(() => decodeUpgradeProposal({ address: buffer, programAddress: VAULT_PROGRAM, data: data.slice(0, 113) }), /Not a Counterflow/);
+  assert.throws(() => decodeUpgradeProposal({ address: buffer, programAddress: VAULT_PROGRAM, data: data.slice(0, 115) }), /Not a Counterflow/);
+  // Growing a program is a separate top-level loader instruction (index 6), never part of execution.
+  assert.equal(upgradeShortfall(1045, 1037), 0); assert.equal(upgradeShortfall(1045, 1038), 1);
+  await assert.rejects(extendProgramData(governor, HOOK_PROGRAM, 100), /at least 10,240/);
+  await assert.rejects(extendProgramData(governor, governor, 10_240), /only upgrade/);
+  const extend = await extendProgramData(governor, HOOK_PROGRAM, 20_480);
+  assert.equal(extend.programAddress, LOADER_V3);
+  assert.deepEqual([...extend.data], [6, 0, 0, 0, 0, 0x50, 0, 0]);
+  assert.deepEqual(extend.accounts.map(a => a.address).slice(0, 2), [await programDataAddress(HOOK_PROGRAM), HOOK_PROGRAM]);
+  assert.equal(extend.accounts[3].address, governor);
 });

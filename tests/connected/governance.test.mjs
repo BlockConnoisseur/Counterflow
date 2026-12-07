@@ -8,7 +8,7 @@ import test from 'node:test';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { createKeyPairSignerFromBytes, generateKeyPairSigner, getBase64EncodedWireTransaction, getAddressDecoder, getCompiledTransactionMessageDecoder, signTransaction } from '@solana/kit';
 import { HOOK_PROGRAM, VAULT_PROGRAM, activateProfile, decodeActiveProfile, enrollProfile, enrollmentMessage, prepareProfile, deriveNativeMarketAccounts } from '../../packages/solana/native-market.ts';
-import { UpgradeAction, approveUpgrade, cancelUpgrade, decodeUpgradeProposal, executeUpgrade, governedBufferHash, programDataAddress, proposeUpgrade, upgradeAuthority, upgradeProposalAddress, upgradeSigningBytes } from '../../packages/solana/native-governance.ts';
+import { UpgradeAction, approveUpgrade, cancelUpgrade, extendProgramData, upgradeShortfall, decodeUpgradeProposal, executeUpgrade, governedBufferHash, programDataAddress, proposeUpgrade, upgradeAuthority, upgradeProposalAddress, upgradeSigningBytes } from '../../packages/solana/native-governance.ts';
 import { compileNativeV1 } from '../../packages/solana/native-transaction.ts';
 import { createLocalNativeRpc } from '../../packages/solana/local-rpc.ts';
 
@@ -127,6 +127,7 @@ test('program upgrades need M-of-N governor ML-DSA approvals, wait the timelock,
   assert.equal(getAddressDecoder().decode(before.subarray(13, 45)), await upgradeAuthority(), 'the target upgrade authority is the governance PDA');
   const deployedSlot = before.readBigUInt64LE(4);
   const hash = await governedBufferHash(await account(buffer));
+  const bufferBytes = Buffer.from((await account(buffer)).data).subarray(37);
   const intentFor = async (action, buf, digest, member = members[0]) => upgradeSigningBytes(member.signer.address, await member.profile(), action, target, buf, digest);
 
   const intent = await intentFor(UpgradeAction.Upgrade, buffer, hash);
@@ -182,10 +183,25 @@ test('program upgrades need M-of-N governor ML-DSA approvals, wait the timelock,
   await rejected('upgrade execution before the timelock', outsider, [await executeUpgrade(outsider.address, governor.address, target, buffer)], 130);
   note('upgrade proposal recorded', { dueSlot: proposal.dueSlot, bufferHash: hex(hash) });
   while ((await slot()) < proposal.dueSlot) await sleep(1000);
+  // A larger ELF: execution never extends the program. Anyone pays for the loader's own
+  // ExtendProgram first; the loader then refuses an upgrade until a later slot.
+  const shortfall = upgradeShortfall(before.length, (await account(buffer)).data.length);
+  if (process.env.COUNTERFLOW_EXPECT_GROWTH) assert.ok(shortfall > 0, 'this run must exercise a growing upgrade');
+  if (shortfall > 0) {
+    await rejected('executing a larger program before extending it', outsider, [await executeUpgrade(outsider.address, governor.address, target, buffer)], 134);
+    await stage('program data extended (permissionless loader instruction)', outsider, [await extendProgramData(outsider.address, target, Math.max(shortfall, 10_240))]);
+    const extended = Buffer.from((await account(programData)).data);
+    assert.ok(extended.length >= before.length + shortfall, 'program data grew');
+    assert.equal(getAddressDecoder().decode(extended.subarray(13, 45)), await upgradeAuthority(), 'extending leaves the upgrade authority with governance');
+    const extendedAt = extended.readBigUInt64LE(4);
+    while ((await slot()) <= extendedAt) await sleep(400);
+    note('program data extended before execution', { shortfall, extendedAt });
+  }
   // Permissionless once due: an unrelated account executes, and only the approved bytes can land.
   await stage('governed upgrade execution (permissionless)', outsider, [await executeUpgrade(outsider.address, governor.address, target, buffer)]);
   const after = Buffer.from((await account(programData)).data);
   assert.ok(after.readBigUInt64LE(4) > deployedSlot, 'program data records the new deployment slot');
+  assert.deepEqual(after.subarray(45, 45 + bufferBytes.length), bufferBytes, 'the program now holds exactly the approved bytes');
   assert.equal(getAddressDecoder().decode(after.subarray(13, 45)), await upgradeAuthority(), 'authority stays with governance');
   assert.equal(await rpc.account(buffer), null, 'the loader consumed the approved buffer');
   assert.equal(await rpc.account(await upgradeProposalAddress(target, buffer)), null, 'the executed proposal is closed');

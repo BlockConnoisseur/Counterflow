@@ -67,7 +67,7 @@ echo "governance upgrade authority: $governance"
 
 solana-test-validator --reset --quiet --ledger "$run/ledger" --bind-address 127.0.0.1 --rpc-port "$RPC_PORT" \
   --faucet-port "$((RPC_PORT + 1))" --dynamic-port-range "$((RPC_PORT + 10))-$((RPC_PORT + 40))" \
-  --bpf-program "$VAULT_ID" "$run/sbf/counterflow_vault.so" \
+  --upgradeable-program "$VAULT_ID" "$run/sbf/counterflow_vault.so" "$governance" \
   --upgradeable-program "$HOOK_ID" "$run/sbf/counterflow_transfer_hook.so" "$governance" \
   > "$run/validator.log" 2>&1 &
 validator=$!
@@ -82,14 +82,25 @@ done
 solana -u "$rpc" feature status txv1aq4pp281K9um3tnPgkfX8UqtFT6wcVW3hNezGLL | tee "$run/feature-tx-v1.txt"
 grep -q "active" "$run/feature-tx-v1.txt" || { echo "Transaction V1 is not active on this validator" >&2; exit 1; }
 
-# A buffer holding the hook's own ELF, handed to the governance PDA. After that, nobody can rewrite it.
+# Buffers handed to the governance PDA. After that, nobody can rewrite them.
+# - the hook's ELF padded with 20 KiB, so the upgrade has to grow the program first;
+# - the vault's own ELF, so governance upgrades the very program that runs it.
 payer="$run/buffer-payer.json"
 solana-keygen new --no-bip39-passphrase --silent --force -o "$payer" >/dev/null
-solana -u "$rpc" airdrop 10 "$payer" >/dev/null
-buffer="$(solana -u "$rpc" -k "$payer" program write-buffer "$run/sbf/counterflow_transfer_hook.so" --output json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).buffer))")"
-solana -u "$rpc" -k "$payer" program set-buffer-authority "$buffer" --new-buffer-authority "$governance" >/dev/null
-echo "governed upgrade buffer: $buffer"
-export COUNTERFLOW_GOVERNOR_KEYPAIRS="$governors" COUNTERFLOW_UPGRADE_BUFFER="$buffer"
+for _ in 1 2 3; do solana -u "$rpc" airdrop 10 "$payer" >/dev/null; done
+cp "$run/sbf/counterflow_transfer_hook.so" "$run/hook-grown.so"
+head -c 20480 /dev/zero >> "$run/hook-grown.so"
+governed_buffer() {
+  local id
+  id="$(solana -u "$rpc" -k "$payer" program write-buffer "$1" --output json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).buffer))")"
+  solana -u "$rpc" -k "$payer" program set-buffer-authority "$id" --new-buffer-authority "$governance" >/dev/null
+  echo "$id"
+}
+buffer="$(governed_buffer "$run/hook-grown.so")"
+vault_buffer="$(governed_buffer "$run/sbf/counterflow_vault.so")"
+echo "governed upgrade buffers: hook $buffer, vault $vault_buffer"
+# One identity file, so the second governance run reuses the governors' enrolled ML-DSA keys.
+export COUNTERFLOW_GOVERNOR_KEYPAIRS="$governors" COUNTERFLOW_UPGRADE_BUFFER="$buffer" COUNTERFLOW_IDENTITY_STATE="$run/governance-identity.json"
 export COUNTERFLOW_RPC="$rpc" COUNTERFLOW_PUBLISHER_KEYPAIR="$publisher" COUNTERFLOW_TREASURY_KEYPAIR="$treasury" COUNTERFLOW_EVIDENCE="$run/evidence.json"
 # Sequential: the indexer check consumes the flow's evidence and finalized blocks.
 node --test --test-reporter=spec tests/connected/native-flow.test.mjs 2>&1 | tee "$run/connected.log"
@@ -97,5 +108,9 @@ node --test --test-reporter=spec tests/connected/native-flow.test.mjs 2>&1 | tee
 node --test --test-reporter=spec tests/connected/indexer.test.mjs 2>&1 | tee -a "$run/connected.log"
 [[ "${PIPESTATUS[0]}" -eq 0 ]] || exit 1
 # Last: a governed upgrade changes program code, which ends the indexer's archive range.
-COUNTERFLOW_GOVERNANCE_EVIDENCE="$run/governance.json" node --test --test-reporter=spec tests/connected/governance.test.mjs 2>&1 | tee -a "$run/connected.log"
+COUNTERFLOW_EXPECT_GROWTH=1 COUNTERFLOW_GOVERNANCE_EVIDENCE="$run/governance.json" node --test --test-reporter=spec tests/connected/governance.test.mjs 2>&1 | tee -a "$run/connected.log"
+[[ "${PIPESTATUS[0]}" -eq 0 ]] || exit 1
+# The vault upgrading itself through its own governance.
+COUNTERFLOW_UPGRADE_TARGET=vault COUNTERFLOW_UPGRADE_BUFFER="$vault_buffer" COUNTERFLOW_GOVERNANCE_EVIDENCE="$run/governance-vault.json" \
+  node --test --test-reporter=spec tests/connected/governance.test.mjs 2>&1 | tee -a "$run/connected.log"
 exit "${PIPESTATUS[0]}"
