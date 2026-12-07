@@ -47,8 +47,8 @@ export function PageHeader({ eyebrow, title, description, actions }: { eyebrow?:
   return <div className="page-header"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{actions && <div className="page-actions">{actions}</div>}</div>;
 }
 
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
-  return <div className="empty"><span className="empty-mark" aria-hidden="true"><Crosshair size={20} /></span><strong>{title}</strong>{children && <div>{children}</div>}</div>;
+export function Empty({ title, children, icon: Icon = Crosshair }: { title: string; children?: ReactNode; icon?: typeof Crosshair }) {
+  return <div className="empty"><span className="empty-mark" aria-hidden="true"><Icon size={20} strokeWidth={1.75} /></span><strong>{title}</strong>{children && <div>{children}</div>}</div>;
 }
 
 export function Address({ value, label = 'address' }: { value: string; label?: string }) {
@@ -165,13 +165,13 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
       {query.trim() && <button type="button" className="button button-secondary" onClick={() => { navigate('/discover?q=' + encodeURIComponent(query.trim())); setPanel(null); }}>Search market data</button>}
     </Dialog>}
     {panel === 'wallet' && <Dialog title={wallet ? 'Wallet connection' : 'Connect a wallet'} onClose={() => setPanel(null)}>
-      <p className="muted">Connect for public balances and compatible local claims. Native operations require a verified local deployment and a separate wallet approval. Mainnet execution is disabled.</p>
+      <p className="muted">Connect to see your balances. Trading and launches aren’t live yet; when they are, you’ll approve every transaction in your wallet.</p>
       {wallet ? <div className="wallet-row"><div><b>{wallet.name}</b><div><Address value={wallet.address} label="wallet address" /></div></div><button className="button button-secondary" type="button" disabled={walletBusy} onClick={async () => { setWalletBusy(true); try { await disconnectWallet(); } finally { setWalletBusy(false); } }}>{walletBusy ? 'Disconnecting…' : 'Disconnect'}</button></div> :
         <>
           {wallets.length ? wallets.map(entry => <button className="wallet-option" key={entry.name} type="button" disabled={walletBusy} onClick={async () => {
             setWalletBusy(true);
             try { await connectWallet(entry); } catch { /* Connection error is shown by the wallet controller. */ } finally { setWalletBusy(false); }
-          }}><Wallet size={18} />{entry.name}<ChevronDown size={15} /></button>) : <Notice>No Solana Wallet Standard provider is available in this browser.</Notice>}
+          }}><Wallet size={18} />{entry.name}<ChevronDown size={15} /></button>) : <Notice>No Solana wallet found in this browser. Install Phantom, Solflare or Backpack, or continue with Turnkey below.</Notice>}
           <button className="wallet-option" type="button" disabled={walletBusy} onClick={() => { setPanel(null); setTurnkeyRequest(value => value + 1); }}><LockKeyhole size={18} />Continue with Turnkey<ChevronDown size={15} /></button>
         </>}
       {wallet && <>
@@ -189,7 +189,7 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
         try { await startLab(); setPanel(null); navigate('/markets/counterflow'); }
         catch { /* The permission and support message is rendered below. */ }
         finally { setWalletBusy(false); }
-      }}><FlaskConical size={17} />{walletBusy ? 'Preparing…' : lab ? 'Open sample wallet' : 'Use sample wallet'}</button> : <a href="/settings" className="text-link" onClick={() => setPanel(null)}>Enable local simulation in Settings</a>}
+      }}><FlaskConical size={17} />{walletBusy ? 'Preparing…' : lab ? 'Open sample wallet' : 'Use sample wallet'}</button> : <a href="/settings" className="text-link" onClick={() => setPanel(null)}>Try the simulation instead</a>}
       {labError && <Notice error>{labError}</Notice>}
     </Dialog>}
     {turnkeyRequest > 0 && <WalletBoundary request={turnkeyRequest}><Suspense fallback={<Notice>Loading secure wallet connection…</Notice>}><TurnkeyIntegration request={turnkeyRequest} /></Suspense></WalletBoundary>}

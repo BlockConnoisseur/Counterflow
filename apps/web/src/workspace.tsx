@@ -181,7 +181,7 @@ export function Launch() {
           <div><dt>Security</dt><dd>{draft.template === 'protected' ? 'Security-enabled' : 'Standard'}</dd></div>
           <div><dt>Deployment and rent</dt><dd>Requires network estimate</dd></div>
         </dl>
-        <Notice>Save this identity or create it through the native local deployment below. Creator and holder claims require finalized trading fees.</Notice>
+        <Notice>Save this token now and launch it when Counterflow goes live. Creator and holder rewards start once it trades.</Notice>
       </aside>
     </div>
     <NativeLaunch name={draft.name} symbol={draft.symbol} />
