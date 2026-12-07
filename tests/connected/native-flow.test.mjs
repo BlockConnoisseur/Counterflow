@@ -42,9 +42,20 @@ const encoder = getTransactionEncoder(), decoder = getTransactionDecoder();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const json = value => JSON.stringify(value, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
+// Same bounded retry as the client transport: only connection failures before any response
+// (a pooled socket to the crashed validator), never HTTP or JSON-RPC errors.
 async function raw(method, params) {
-  const response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+  let response;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+      break;
+    } catch (error) {
+      if (attempt >= 2 || !(error instanceof TypeError)) throw error;
+      await sleep(250 * (attempt + 1));
+    }
+  }
   const body = await response.json();
   if (body.error) throw new Error(`${method}: ${JSON.stringify(body.error)}`);
   return body.result;
