@@ -8,6 +8,7 @@ import { NATIVE_V1_SIZE_LIMIT, STANDARD_SIZE_LIMIT } from './native-transaction.
 import type { SolanaTransactionVersion } from '@solana/wallet-standard-features';
 
 const COMMITMENT = 'confirmed';
+const CONNECTION_RETRIES = 2;
 
 export function createLocalNativeRpc(endpoint: string, genesis: Blockhash, allowedVersions: readonly SolanaTransactionVersion[] = [1]) {
   const url = new URL(endpoint);
@@ -16,12 +17,26 @@ export function createLocalNativeRpc(endpoint: string, genesis: Blockhash, allow
     throw new Error('Native RPC tests require an explicit loopback endpoint.');
   }
 
+  // A pooled keep-alive socket to a restarted node fails before any response arrives. Reads are
+  // idempotent, so connection failures (never timeouts, aborts or HTTP errors) are retried a bounded
+  // number of times. sendTransaction is never retried: an unknown submission is reconciled by
+  // signature status, never by a duplicate send.
   const transport: RpcTransport = async <T,>({ payload, signal }: Parameters<RpcTransport>[0]) => {
-    const response = await fetch(url, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(15_000)]), credentials: 'omit',
-      headers: { 'content-type': 'application/json' },
-      body: stringifyJsonWithBigInts(payload),
-    });
+    const body = stringifyJsonWithBigInts(payload);
+    const retries = (payload as { method?: string }).method === 'sendTransaction' ? 0 : CONNECTION_RETRIES;
+    let response: Response;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        response = await fetch(url, {
+          method: 'POST', redirect: 'error', signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(15_000)]), credentials: 'omit',
+          headers: { 'content-type': 'application/json' }, body,
+        });
+        break;
+      } catch (error) {
+        if (attempt >= retries || !(error instanceof TypeError) || signal?.aborted) throw error;
+        await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+      }
+    }
     if (!response.ok) throw new Error(`Local RPC returned HTTP ${response.status}.`);
     return parseJsonWithBigInts(await response.text()) as RpcResponse<T>;
   };
