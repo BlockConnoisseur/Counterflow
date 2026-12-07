@@ -43,3 +43,6 @@ assets/brand/Counterflow_Brand_Kit/design/palette-preview.png
 Thumbs.db
 .vscode/
 .idea/
+
+# Devnet keys (never mainnet)
+.counterflow-devnet/

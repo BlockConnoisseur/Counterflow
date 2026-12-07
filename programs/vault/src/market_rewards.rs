@@ -29,6 +29,11 @@ const fn same_key(a: &Pubkey, b: &Pubkey) -> bool {
 const _: () = {
     assert!(option_env!("COUNTERFLOW_REWARD_PUBLISHER").is_some(), "production builds require COUNTERFLOW_REWARD_PUBLISHER");
     assert!(!same_key(&PUBLISHER, &FIXTURE_PUBLISHER), "production builds must not use the public fixture reward publisher");
+    assert!(option_env!("COUNTERFLOW_VAULT_ID").is_some() && option_env!("COUNTERFLOW_HOOK_ID").is_some(),
+        "production builds require COUNTERFLOW_VAULT_ID and COUNTERFLOW_HOOK_ID");
+    assert!(!same_key(&counterflow_runtime_common::VAULT_ID, &counterflow_runtime_common::FIXTURE_VAULT_ID)
+        && !same_key(&counterflow_runtime_common::HOOK_ID, &counterflow_runtime_common::FIXTURE_HOOK_ID),
+        "production builds must not use the fixture program identities");
 };
 #[cfg(not(feature = "production"))]
 const _: bool = same_key(&PUBLISHER, &FIXTURE_PUBLISHER);

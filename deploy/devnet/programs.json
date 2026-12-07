@@ -1,0 +1,8 @@
+{
+  "cluster": "devnet",
+  "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "vaultProgram": "9PrJMajbAuiGUroFEKLp1v7XFWkyt1dTHTqDznSArcgY",
+  "hookProgram": "F3uyD8NsH8XQeHb6pgWZBMKHWLDjU761juWQuSZ7tQju",
+  "rewardPublisher": "2qTexd5L7oFuh12TUQ761FhbW5uJ4rVZFyJpxsv8F3Jx",
+  "note": "Devnet test identities only. Never reuse for mainnet; production identities are assigned by the authorized release process."
+}

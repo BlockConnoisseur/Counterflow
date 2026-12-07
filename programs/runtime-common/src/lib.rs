@@ -9,9 +9,19 @@ use solana_program::{
 };
 use solana_system_interface::{instruction, program};
 
-// Deterministic test addresses only. Release keys are assigned by the authorized deployment process.
-pub const VAULT_ID: Pubkey = Pubkey::new_from_array([71; 32]);
-pub const HOOK_ID: Pubkey = Pubkey::new_from_array([72; 32]);
+// Deterministic test addresses unless a deployment names its program keys at compile time
+// (`COUNTERFLOW_VAULT_ID`, `COUNTERFLOW_HOOK_ID`, base58). Both programs must be built with the
+// same pair: each checks the other's identity on CPI.
+pub const FIXTURE_VAULT_ID: Pubkey = Pubkey::new_from_array([71; 32]);
+pub const FIXTURE_HOOK_ID: Pubkey = Pubkey::new_from_array([72; 32]);
+pub const VAULT_ID: Pubkey = match option_env!("COUNTERFLOW_VAULT_ID") {
+    Some(key) => Pubkey::from_str_const(key),
+    None => FIXTURE_VAULT_ID,
+};
+pub const HOOK_ID: Pubkey = match option_env!("COUNTERFLOW_HOOK_ID") {
+    Some(key) => Pubkey::from_str_const(key),
+    None => FIXTURE_HOOK_ID,
+};
 pub const PROFILE_SEED: &[u8] = b"cf-profile";
 pub const POLICY_SEED: &[u8] = b"mint-policy";
 pub const PERMIT_SEED: &[u8] = b"transfer-permit";
