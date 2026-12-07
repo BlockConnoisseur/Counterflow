@@ -8,7 +8,19 @@ import { SolanaSignTransaction, type SolanaSignTransactionFeature, type SolanaTr
 import type { Wallet, WalletAccount } from '@wallet-standard/base';
 import { VAULT_PROGRAM } from './native-market.ts';
 
-export const LOCAL_CHAIN = 'solana:localnet';
+export type SolanaChain = `solana:${string}`;
+export const LOCAL_CHAIN: SolanaChain = 'solana:localnet';
+/** Wallet Standard chain for each well-known genesis. Any other genesis is a local validator. */
+const PUBLIC_CHAINS: Readonly<Record<string, SolanaChain>> = {
+  '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d': 'solana:mainnet',
+  EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG: 'solana:devnet',
+  '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY': 'solana:testnet',
+};
+/** The chain a wallet must sign for is derived from the verified genesis, never chosen separately. */
+export function chainForGenesis(genesis: string): SolanaChain { return PUBLIC_CHAINS[genesis] ?? LOCAL_CHAIN; }
+export function networkLabel(genesis: string): string {
+  return ({ 'solana:mainnet': 'Solana mainnet', 'solana:devnet': 'Solana devnet', 'solana:testnet': 'Solana testnet' } as Record<string, string>)[chainForGenesis(genesis)] ?? 'Local validator';
+}
 export const NATIVE_V1_SIZE_LIMIT = 4096;
 export const STANDARD_SIZE_LIMIT = 1232;
 const encoder = getTransactionEncoder();
@@ -50,22 +62,22 @@ export function compileNativeTransaction(feePayer: Address, instructions: readon
   return transaction;
 }
 
-export function supportsNativeWalletVersion(wallet: Wallet, account: WalletAccount, version: SolanaTransactionVersion): boolean {
+export function supportsNativeWalletVersion(wallet: Wallet, account: WalletAccount, version: SolanaTransactionVersion, chain: SolanaChain = LOCAL_CHAIN): boolean {
   const feature = (wallet.features as Partial<SolanaSignTransactionFeature>)[SolanaSignTransaction];
-  return wallet.accounts.includes(account) && wallet.chains.includes(LOCAL_CHAIN) && account.chains.includes(LOCAL_CHAIN) &&
+  return wallet.accounts.includes(account) && wallet.chains.includes(chain) && account.chains.includes(chain) &&
     account.features.includes(SolanaSignTransaction) && Array.isArray(feature?.supportedTransactionVersions) &&
     feature.supportedTransactionVersions.includes(version) && typeof feature.signTransaction === 'function';
 }
 
-export function supportsNativeLocalWallet(wallet: Wallet, account: WalletAccount): boolean {
-  return supportsNativeWalletVersion(wallet, account, 1);
+export function supportsNativeLocalWallet(wallet: Wallet, account: WalletAccount, chain: SolanaChain = LOCAL_CHAIN): boolean {
+  return supportsNativeWalletVersion(wallet, account, 1, chain);
 }
 
 export async function signNativeLocalTransaction(wallet: Wallet, account: WalletAccount, transaction: Transaction,
-  allowedVersions: readonly SolanaTransactionVersion[] = [1]) {
+  allowedVersions: readonly SolanaTransactionVersion[] = [1], chain: SolanaChain = LOCAL_CHAIN) {
   const message = getCompiledTransactionMessageDecoder().decode(transaction.messageBytes);
-  if (!allowedVersions.includes(message.version) || !supportsNativeWalletVersion(wallet, account, message.version)) {
-    throw new Error('The wallet account must support Solana localnet and ' + (message.version === 1 ? 'v1' : String(message.version)) + ' transaction signing.');
+  if (!allowedVersions.includes(message.version) || !supportsNativeWalletVersion(wallet, account, message.version, chain)) {
+    throw new Error('The wallet account must support ' + chain + ' and ' + (message.version === 1 ? 'v1' : String(message.version)) + ' transaction signing.');
   }
   if (message.staticAccounts[0] !== account.address ||
       Object.keys(transaction.signatures).length !== 1 || !(account.address in transaction.signatures) ||
@@ -78,8 +90,8 @@ export async function signNativeLocalTransaction(wallet: Wallet, account: Wallet
   const expectedMessage = Uint8Array.from(transaction.messageBytes);
   const signerKey = await crypto.subtle.importKey('raw', Uint8Array.from(account.publicKey), 'Ed25519', true, ['verify']);
   const feature = (wallet.features as SolanaSignTransactionFeature)[SolanaSignTransaction];
-  const results = await feature.signTransaction({ account, chain: LOCAL_CHAIN, transaction: encoded });
-  if (!supportsNativeWalletVersion(wallet, account, message.version)) throw new Error('Wallet account or signing capability changed during approval. Review the operation again.');
+  const results = await feature.signTransaction({ account, chain, transaction: encoded });
+  if (!supportsNativeWalletVersion(wallet, account, message.version, chain)) throw new Error('Wallet account or signing capability changed during approval. Review the operation again.');
   if (results.length !== 1 || results[0].signedTransaction.length !== encoded.length) {
     throw new Error('The wallet returned an unexpected transaction size.');
   }

@@ -2,7 +2,7 @@ import { getAddressEncoder } from '@solana/kit';
 import type { Wallets } from '@wallet-standard/app';
 import type { Wallet, WalletAccount } from '@wallet-standard/base';
 import { SolanaSignTransaction, type SolanaSignTransactionFeature, type SolanaTransactionVersion } from '@solana/wallet-standard-features';
-import { LOCAL_CHAIN } from './native-transaction.ts';
+import { LOCAL_CHAIN, type SolanaChain } from './native-transaction.ts';
 
 type ConnectFeature = { connect(): Promise<{ accounts: readonly WalletAccount[] }> };
 type EventsFeature = { on(event: 'change', callback: (change: Partial<Pick<Wallet, 'accounts' | 'chains' | 'features'>>) => void): () => void };
@@ -46,10 +46,18 @@ export class WalletController {
   private offRegistry: Array<() => void> = [];
   private listeners = new Set<(state: WalletState) => void>();
   private generation = 0;
+  private target: SolanaChain = LOCAL_CHAIN;
   private snapshot: WalletState = { wallets: [], connected: null, busy: false, error: '', revision: 0 };
 
   constructor(registry: Pick<Wallets, 'get' | 'on'>) { this.registry = registry; }
   get state() { return this.snapshot; }
+  /** The chain the pinned deployment's genesis requires (see chainForGenesis). Readiness is reported for it only. */
+  setTargetChain(chain: SolanaChain) {
+    if (!chain.startsWith('solana:')) throw new Error('Invalid Solana chain.');
+    if (chain === this.target) return;
+    this.target = chain;
+    this.refreshAccounts();
+  }
   subscribe(listener: (state: WalletState) => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   private publish(patch: Partial<WalletState>) {
     this.snapshot = { ...this.snapshot, ...patch };
@@ -91,8 +99,8 @@ export class WalletController {
     this.publish({ connected: {
       name: wallet.name, address: account.address, accounts: valid.map(item => ({ address: item.address, label: item.label, chains: [...item.chains] })),
       chains, supportedTransactionVersions: versions, canSignTransaction, tracksChanges,
-      nativeLocalReady: tracksChanges && canSignTransaction && chains.includes(LOCAL_CHAIN) && versions.length > 0,
-      protectedNativeReady: tracksChanges && canSignTransaction && chains.includes(LOCAL_CHAIN) && versions.includes(1),
+      nativeLocalReady: tracksChanges && canSignTransaction && chains.includes(this.target) && versions.length > 0,
+      protectedNativeReady: tracksChanges && canSignTransaction && chains.includes(this.target) && versions.includes(1),
     }, error: '', revision: this.snapshot.revision + 1 });
   }
   async connect(wallet: Wallet) {

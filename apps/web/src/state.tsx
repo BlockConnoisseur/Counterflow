@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { deploymentChain } from './deployment-chain.ts';
 import { getWallets } from '@wallet-standard/app';
 import { toast } from 'sonner';
 import type { Instruction, Signature } from '@solana/kit';
@@ -124,6 +125,7 @@ export function StateProvider({ children }: { children: ReactNode }) {
     addEventListener('storage', refreshReceipts);
     walletController.start();
     setWalletState(walletController.state);
+    void deploymentChain().then(chain => walletController.setTargetChain(chain));
     return () => { removeEventListener('storage', refreshReceipts); offWallet(); offReceipts(); walletController.stop(); credential.current?.fill(0); };
   }, [walletController, nativeClient]);
 

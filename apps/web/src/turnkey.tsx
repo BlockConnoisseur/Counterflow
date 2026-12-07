@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { deploymentChain } from './deployment-chain.ts';
 import { AuthState, ClientState, TurnkeyProvider, WalletSource, useTurnkey, type TurnkeyProviderConfig } from '@turnkey/react-wallet-kit';
 import { getWallets } from '@wallet-standard/app';
 import { getCompiledTransactionMessageDecoder, getTransactionDecoder } from '@solana/kit';
@@ -75,6 +76,7 @@ function EmbeddedWallet({ request }: { request: number }) {
       toast.success('Signed in with Turnkey');
     }
   }, [turnkey.authState]);
+  useEffect(() => { void deploymentChain().then(chain => bridge.setChain(chain)); }, [bridge]);
   useEffect(() => { const unregister = getWallets().register(bridge); return () => { pending.current?.reject(new Error('Turnkey wallet closed. Review the operation again.')); bridge.setAccounts([]); unregister(); }; }, [bridge]);
   useEffect(() => {
     pending.current?.reject(new Error('Turnkey account changed. Review the operation again.')); pending.current = undefined; setApproval(undefined);

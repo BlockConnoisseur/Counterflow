@@ -68,9 +68,20 @@ jobs:
             echo "production build accepted the public fixture publisher" >&2; exit 1
           fi
           grep -q "must not use the public fixture reward publisher" err.txt
+      - name: Release build refuses a missing or shared protocol treasury
+        run: |
+          publisher=$(jq -r .rewardPublisher deploy/devnet/programs.json)
+          if COUNTERFLOW_REWARD_PUBLISHER=$publisher cargo check --locked --manifest-path programs/vault/Cargo.toml --features production 2>err.txt; then
+            echo "production build accepted a missing protocol treasury" >&2; exit 1
+          fi
+          grep -q "COUNTERFLOW_PROTOCOL_TREASURY" err.txt
+          if COUNTERFLOW_REWARD_PUBLISHER=$publisher COUNTERFLOW_PROTOCOL_TREASURY=$publisher cargo check --locked --manifest-path programs/vault/Cargo.toml --features production 2>err.txt; then
+            echo "production build accepted a treasury equal to the publisher" >&2; exit 1
+          fi
+          grep -q "the protocol treasury and reward publisher must differ" err.txt
       - name: Release build refuses the fixture program identities
         run: |
-          if COUNTERFLOW_REWARD_PUBLISHER=2qTexd5L7oFuh12TUQ761FhbW5uJ4rVZFyJpxsv8F3Jx cargo check --locked --manifest-path programs/vault/Cargo.toml --features production 2>err.txt; then
+          if COUNTERFLOW_REWARD_PUBLISHER=2qTexd5L7oFuh12TUQ761FhbW5uJ4rVZFyJpxsv8F3Jx COUNTERFLOW_PROTOCOL_TREASURY=$(jq -r .protocolTreasury deploy/devnet/programs.json) COUNTERFLOW_RECOVERY_DELAY_SLOTS=216000 cargo check --locked --manifest-path programs/vault/Cargo.toml --features production 2>err.txt; then
             echo "production build accepted missing program identities" >&2; exit 1
           fi
           grep -q "require COUNTERFLOW_VAULT_ID and COUNTERFLOW_HOOK_ID" err.txt

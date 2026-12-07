@@ -45,3 +45,17 @@ test('Turnkey never exposes signing on public networks', async () => {
   const { wallet, tx } = await setup();
   await assert.rejects(wallet.features['solana:signTransaction'].signTransaction({ account: wallet.accounts[0], chain: 'solana:mainnet', transaction: getTransactionEncoder().encode(tx) }), /only signs/);
 });
+test('Turnkey signs only for its configured cluster and re-issues accounts when the cluster changes', async () => {
+  const { wallet, tx } = await setup(0);
+  const changes = [];
+  wallet.features['standard:events'].on('change', change => changes.push(change));
+  const before = wallet.accounts[0];
+  wallet.setChain('solana:devnet');
+  assert.deepEqual(wallet.chains, ['solana:devnet']);
+  assert.deepEqual(wallet.accounts[0].chains, ['solana:devnet']);
+  assert.equal(changes.length, 1);
+  await assert.rejects(signNativeLocalTransaction(wallet, before, tx, [0]), /must support solana:localnet/);
+  await assert.rejects(signNativeLocalTransaction(wallet, wallet.accounts[0], tx, [0]), /must support solana:localnet/);
+  const signed = await signNativeLocalTransaction(wallet, wallet.accounts[0], tx, [0], 'solana:devnet');
+  assert.deepEqual(signed.messageBytes, tx.messageBytes);
+});

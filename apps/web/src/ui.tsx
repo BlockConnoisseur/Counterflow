@@ -156,8 +156,8 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
           try { selectWalletAccount(value); }
           catch (error) { toast.error('Could not select account', { description: error instanceof Error ? error.message : 'Reconnect your wallet and try again.' }); }
         }} /></div>}
-        <dl className="quote-details"><div><dt>Local claim signing</dt><dd>{wallet.nativeLocalReady ? 'Supported' : 'Unavailable'}</dd></div><div><dt>Protected v1 signing</dt><dd>{wallet.protectedNativeReady ? 'Supported' : 'Unavailable'}</dd></div><div><dt>Transaction versions</dt><dd>{wallet.supportedTransactionVersions.map(version => version === 'legacy' ? 'Legacy' : 'v' + version).join(', ') || 'None'}</dd></div></dl>
-        {!wallet.nativeLocalReady && <Notice>Local claims need a wallet account that supports localnet transaction signing and reports account changes. Connection alone does not enable claims.</Notice>}
+        <dl className="quote-details"><div><dt>Claim signing</dt><dd>{wallet.nativeLocalReady ? 'Supported' : 'Unavailable'}</dd></div><div><dt>Protected v1 signing</dt><dd>{wallet.protectedNativeReady ? 'Supported' : 'Unavailable'}</dd></div><div><dt>Transaction versions</dt><dd>{wallet.supportedTransactionVersions.map(version => version === 'legacy' ? 'Legacy' : 'v' + version).join(', ') || 'None'}</dd></div></dl>
+        {!wallet.nativeLocalReady && <Notice>Claims need a wallet account that supports transaction signing on this deployment's cluster and reports account changes. Connection alone does not enable claims.</Notice>}
         <p className="small muted">Wallet network capabilities do not identify an active network. Each native operation checks the configured local validator before signing.</p>
       </>}
       {walletError && <Notice error>{walletError}</Notice>}

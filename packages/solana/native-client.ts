@@ -1,7 +1,7 @@
 import { address, getAddressDecoder, getBase64EncodedWireTransaction, getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder, getTransactionEncoder, type Address, type Blockhash, type Instruction, type ReadonlyUint8Array, type Signature } from '@solana/kit';
 import type { SolanaTransactionVersion } from '@solana/wallet-standard-features';
 import { createLocalNativeRpc } from './local-rpc.ts';
-import { compileNativeTransaction, signNativeLocalTransaction, supportsNativeWalletVersion } from './native-transaction.ts';
+import { chainForGenesis, compileNativeTransaction, signNativeLocalTransaction, supportsNativeWalletVersion } from './native-transaction.ts';
 import { HOOK_PROGRAM, VAULT_PROGRAM } from './native-market.ts';
 import type { WalletController } from './wallet-controller.ts';
 import { preferNativeReceipt, retainNativeReceiptHistory } from './native-receipt-store.ts';
@@ -235,17 +235,17 @@ export function createNativeWalletClient(controller: WalletController, store?: N
         await verifyPrograms(config, rpc, signal);
         const lifetime = await rpc.lifetime(signal);
         captured.assertCurrent();
-        const versions = config.transactionVersions ?? ['legacy', 0];
+        const versions = config.transactionVersions ?? ['legacy', 0], chain = chainForGenesis(config.genesis);
         let transaction;
         let version: SolanaTransactionVersion | undefined;
         let issue = 'The selected wallet and local runtime have no compatible transaction version.';
         for (const candidate of ['legacy', 0, 1] as const) {
-          if (!versions.includes(candidate) || !supportsNativeWalletVersion(captured.wallet, captured.account, candidate)) continue;
+          if (!versions.includes(candidate) || !supportsNativeWalletVersion(captured.wallet, captured.account, candidate, chain)) continue;
           try { transaction = compileNativeTransaction(address(captured.account.address), planned, lifetime, candidate); version = candidate; break; }
           catch (error) { issue = error instanceof Error ? error.message : issue; }
         }
         if (!transaction || version === undefined) throw new Error(issue);
-        const signed = await signNativeLocalTransaction(captured.wallet, captured.account, transaction, versions);
+        const signed = await signNativeLocalTransaction(captured.wallet, captured.account, transaction, versions, chain);
         captured.assertCurrent();
         assertNoPending(captured.account.address, config.genesis);
         await verifyPrograms(config, rpc, signal);

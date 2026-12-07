@@ -95,3 +95,19 @@ test('rejected connection, malformed public keys and disconnect failure do not f
   assert.match(f.controller.state.error, /could not disconnect/);
   f.controller.stop();
 });
+
+test('readiness follows the genesis-derived deployment chain, not any chain the wallet lists', async () => {
+  const { chainForGenesis } = await import('../../packages/solana/native-transaction.ts');
+  assert.equal(chainForGenesis('EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'), 'solana:devnet');
+  assert.equal(chainForGenesis('5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'), 'solana:mainnet');
+  assert.equal(chainForGenesis('11111111111111111111111111111111'), 'solana:localnet');
+  const f = await walletFixture();
+  await f.controller.connect(f.wallet);
+  assert.equal(f.controller.state.connected.nativeLocalReady, true);
+  f.controller.setTargetChain('solana:devnet');
+  assert.equal(f.controller.state.connected.nativeLocalReady, false);
+  assert.equal(f.controller.state.connected.protectedNativeReady, false);
+  f.controller.setTargetChain('solana:mainnet');
+  assert.equal(f.controller.state.connected.protectedNativeReady, true);
+  assert.throws(() => f.controller.setTargetChain('devnet'), /Invalid Solana chain/);
+});
