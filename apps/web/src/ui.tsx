@@ -3,7 +3,8 @@ import { Activity, ArrowUpRight, BookOpen, ChevronDown, Command, Compass, Copy, 
 import { Toaster, toast } from 'sonner';
 import { navigate, useApp } from './state.tsx';
 import { shortId } from './data.ts';
-import { NebulaField, Select } from './effects.tsx';
+import { NebulaField, Select, useSegmentThumbs } from './effects.tsx';
+import { Glyph, glyphFor, type GlyphName } from './glyphs.tsx';
 import emblem from '../../../assets/brand/Counterflow_Brand_Kit/brand/favicon-64.png';
 import orbital from '../../../assets/brand/Counterflow_Brand_Kit/brand/logo-selected.webp';
 const TurnkeyIntegration = lazy(() => import('./turnkey.tsx'));
@@ -47,8 +48,8 @@ export function PageHeader({ eyebrow, title, description, actions }: { eyebrow?:
   return <div className="page-header"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{actions && <div className="page-actions">{actions}</div>}</div>;
 }
 
-export function Empty({ title, children, icon: Icon = Crosshair }: { title: string; children?: ReactNode; icon?: typeof Crosshair }) {
-  return <div className="empty"><span className="empty-mark" aria-hidden="true"><Icon size={20} strokeWidth={1.75} /></span><strong>{title}</strong>{children && <div>{children}</div>}</div>;
+export function Empty({ title, children, glyph }: { title: string; children?: ReactNode; glyph?: GlyphName }) {
+  return <div className="empty"><span className="empty-mark" aria-hidden="true"><Glyph name={glyph ?? glyphFor(title)} size={26} /></span><strong>{title}</strong>{children && <div>{children}</div>}</div>;
 }
 
 export function Address({ value, label = 'address' }: { value: string; label?: string }) {
@@ -88,6 +89,7 @@ export function Dialog({ title, children, onClose }: { title: string; children: 
 const GLASS_SELECTOR = '.panel,.lifecycle-column,.market-preview,.portfolio-summary,.security-visual,.mode-card,.preview-market-row';
 
 export function Shell({ path, children }: { path: string; children: ReactNode }) {
+  useSegmentThumbs();
   const { wallet, wallets, connectWallet, disconnectWallet, walletError, walletBusy: walletRequestBusy, nativeBusy, selectWalletAccount, startLab, lab, labError, simulationEnabled, setSimulationEnabled } = useApp();
   const [mockBusy, setMockBusy] = useState(false);
   const [panel, setPanel] = useState<'search' | 'wallet' | 'nav' | null>(null);
@@ -148,7 +150,7 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
             setMockBusy(true); setSimulationEnabled(true);
             try { await startLab(); } catch { setSimulationEnabled(false); toast.error('Simulation could not load', { description: 'Reload the page and try again.' }); }
             finally { setMockBusy(false); }
-          }}>{mockBusy ? 'Loading…' : 'Simulation'}<span aria-hidden="true">{simulationEnabled ? 'On' : 'Off'}</span></button>}
+          }}><span className="sim-led" aria-hidden="true" />{mockBusy ? 'Loading…' : 'Simulation'}<span className="toggle-track" aria-hidden="true" /></button>}
           {home ? <><a className="mobile-docs-link" href="/docs">Docs</a><a className="button button-primary" href="/discover">Open app<ArrowUpRight size={16} aria-hidden="true" /></a></> : <><button className="global-search" type="button" aria-label="Search Counterflow" onClick={() => { setQuery(''); setPanel('search'); }}><Search size={17} /><kbd><Command size={12} />K</kbd></button>
           <button className="button button-wallet" type="button" aria-label={wallet ? 'Wallet ' + shortId(wallet.address) : 'Connect wallet'} onClick={() => setPanel('wallet')}><Wallet size={16} /><span>{wallet ? shortId(wallet.address) : 'Connect wallet'}</span></button></>}
           <button className="icon-button menu-trigger" type="button" aria-label="More pages" onClick={() => setPanel('nav')}><Menu size={20} /></button>

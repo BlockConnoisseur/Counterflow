@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Flag, GraduationCap, Search, Sprout } from 'lucide-react';
+import { Search } from 'lucide-react';
 
 const stageEmpty = {
-  curve: { icon: Sprout, title: 'No launches yet', body: 'New tokens start here with their first trade.' },
-  ready: { icon: Flag, title: 'Nothing close to graduating', body: 'Tokens move here when their curve is nearly full.' },
-  amm: { icon: GraduationCap, title: 'No graduates yet', body: 'Tokens that fill their curve trade on the AMM.' },
+  curve: { glyph: 'seed' as const, title: 'No launches yet', body: 'New tokens start here with their first trade.' },
+  ready: { glyph: 'stretch' as const, title: 'Nothing close to graduating', body: 'Tokens move here when their curve is nearly full.' },
+  amm: { glyph: 'graduated' as const, title: 'No graduates yet', body: 'Tokens that fill their curve trade on the AMM.' },
 } as const;
 import { MarketRow } from './market-row.tsx';
 import { Select } from './effects.tsx';
@@ -39,7 +39,7 @@ export function NativeDiscover({ search }: { search: string }) {
       }
       return <section className={'lifecycle-column' + (stage === item.phase ? ' is-active' : '')} key={item.phase} aria-label={item.title}>
       <header><h2>{item.title}</h2>{!feed.loading && feed.data?.complete && <Tag>{String(matches.length) + (cursor || feed.data.nextCursor ? ' on page' : '')}</Tag>}</header><div className="lifecycle-body">
-        {feed.loading ? <Skeleton rows={4} /> : matches.length ? matches.map(market => <MarketRow key={market.market} id={market.market} href={'/markets/native-' + market.market} symbol={tokenSymbol(market)} quote={quoteSymbol(market)} reserve={indexedAmount(market.phase === 'amm' ? market.state.ammQuote : market.state.reserve)} volume={indexedAmount(market.volumeQuote)} trades={market.tradeCount.toLocaleString()} progress={Number(market.progress)} mint={market.baseMint} />) : <Empty icon={stageEmpty[item.phase].icon} title={!feed.data?.complete ? stageEmpty[item.phase].title : tab === 'Watchlist' ? 'Nothing on your watchlist here' : 'Nothing at this stage'}>{!feed.data?.complete ? stageEmpty[item.phase].body : filter ? 'Try another symbol or address.' : 'Nothing at this stage right now.'}</Empty>}
+        {feed.loading ? <Skeleton rows={4} /> : matches.length ? matches.map(market => <MarketRow key={market.market} id={market.market} href={'/markets/native-' + market.market} symbol={tokenSymbol(market)} quote={quoteSymbol(market)} reserve={indexedAmount(market.phase === 'amm' ? market.state.ammQuote : market.state.reserve)} volume={indexedAmount(market.volumeQuote)} trades={market.tradeCount.toLocaleString()} progress={Number(market.progress)} mint={market.baseMint} />) : <Empty glyph={stageEmpty[item.phase].glyph} title={!feed.data?.complete ? stageEmpty[item.phase].title : tab === 'Watchlist' ? 'Nothing on your watchlist here' : 'Nothing at this stage'}>{!feed.data?.complete ? stageEmpty[item.phase].body : filter ? 'Try another symbol or address.' : 'Nothing at this stage right now.'}</Empty>}
       </div></section>; })}</div>
     {(cursor > 0 || feed.data?.nextCursor != null) && <nav className="button-row market-pagination" aria-label="Market pages"><button type="button" className="button button-secondary" disabled={!cursor || feed.loading} onClick={() => setCursor(value => Math.max(0, value - 200))}>Previous page</button><span className="small muted">Page {Math.floor(cursor / 200) + 1}</span><button type="button" className="button button-secondary" disabled={feed.data?.nextCursor == null || feed.loading} onClick={() => setCursor(Number(feed.data?.nextCursor))}>Next page</button></nav>}
   </div>;

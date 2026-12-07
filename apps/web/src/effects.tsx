@@ -187,3 +187,36 @@ export function Starfield({ paused = false }: { paused?: boolean }) {
   }, [paused]);
   return <div ref={ref} className="starfield" aria-hidden="true" />;
 }
+
+const SEGMENTS = '.tabs,.segment,.segmented,.mode-tabs,.app-topbar .desktop-nav';
+const SEGMENT_ACTIVE = ':is(.active,.pressed,[aria-pressed="true"],[aria-selected="true"],[aria-current="page"],[aria-current="location"])';
+
+/** Counterflow segmented controls: one glass thumb per tab set slides to the selected option.
+ *  Works on every existing tab markup (buttons or links, any active marker) without changing their semantics. */
+export function useSegmentThumbs() {
+  useEffect(() => {
+    let frame = 0;
+    const place = () => {
+      frame = 0;
+      for (const group of document.querySelectorAll<HTMLElement>(SEGMENTS)) {
+        const active = [...group.children].find(child => child.matches(SEGMENT_ACTIVE)) as HTMLElement | undefined;
+        group.classList.add('seg');
+        if (!active || !active.offsetWidth) { group.style.setProperty('--thumb-o', '0'); continue; }
+        group.style.setProperty('--thumb-x', active.offsetLeft + 'px');
+        group.style.setProperty('--thumb-y', active.offsetTop + 'px');
+        group.style.setProperty('--thumb-w', active.offsetWidth + 'px');
+        group.style.setProperty('--thumb-h', active.offsetHeight + 'px');
+        group.style.setProperty('--thumb-o', '1');
+        if (!group.dataset.thumbReady) requestAnimationFrame(() => { group.dataset.thumbReady = 'true'; });
+      }
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(place); };
+    const mutations = new MutationObserver(schedule);
+    mutations.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'aria-pressed', 'aria-selected', 'aria-current'] });
+    const resize = new ResizeObserver(schedule);
+    resize.observe(document.body);
+    document.fonts?.ready.then(schedule);
+    schedule();
+    return () => { cancelAnimationFrame(frame); mutations.disconnect(); resize.disconnect(); };
+  }, []);
+}
