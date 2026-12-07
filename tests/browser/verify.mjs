@@ -70,7 +70,7 @@ try {
   await page.getByText('The bounded sample session is active.').waitFor();
   await page.getByRole('navigation', { name: 'Primary', exact: true }).getByRole('link', { name: 'Discover' }).click();
   await page.getByRole('navigation', { name: 'Market feeds' }).getByRole('link', { name: 'Simulation' }).click();
-  await page.getByLabel('Amount', { exact: true }).fill('50');
+  await page.getByLabel('Buy amount', { exact: true }).fill('50');
   await page.getByRole('combobox', { name: 'Authorization mode' }).click();
   await page.getByRole('option', { name: 'Protected', exact: true }).click();
   await page.getByRole('button', { name: 'Review buy' }).click();
@@ -101,7 +101,7 @@ try {
 
   await page.getByRole('navigation', { name: 'Primary', exact: true }).getByRole('link', { name: 'Discover' }).click();
   await page.getByRole('navigation', { name: 'Market feeds' }).getByRole('link', { name: 'Simulation' }).click();
-  await page.getByLabel('Amount', { exact: true }).fill('11000');
+  await page.getByLabel('Buy amount', { exact: true }).fill('11000');
   await page.getByRole('button', { name: 'Review buy' }).click();
   await page.getByRole('button', { name: 'Execute in simulation' }).click();
   await page.getByRole('button', { name: 'Review graduation' }).click();

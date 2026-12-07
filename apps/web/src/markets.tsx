@@ -1,7 +1,7 @@
 import { lazy, useEffect, useMemo, useState } from 'react';
 import { PriceChart } from './price-chart.tsx';
 export { PriceChart } from './price-chart.tsx';
-import { Coins, Database, LockKeyhole, RefreshCw, Search, Star } from 'lucide-react';
+import { Coins, LockKeyhole, RefreshCw, Search, Star } from 'lucide-react';
 import { toast } from 'sonner';
 import { displayPriceImpact, displaySpotPrice, formatAmount, GRADUATION_RESERVE, initialCurve, minimumOutput, parseAmount, progress, swap, type Quote } from '../../../packages/protocol/curve.ts';
 import { type Intent, type Mode, type Receipt } from '../../../packages/protocol/lab.ts';
@@ -9,6 +9,7 @@ import { displayMoney, displayPrice, getCandles, getMarket, listMarkets, modeled
 import { useApp } from './state.tsx';
 import { Address, BrandMark, Dialog, Empty, Notice, PageHeader, Tag } from './ui.tsx';
 import { Select, Skeleton } from './effects.tsx';
+import { TerminalFrame } from './terminal-frame.tsx';
 const NativeTerminal = lazy(() => import('./native-markets.tsx').then(module => ({ default: module.NativeTerminal })));
 
 function MarketTable({ rows }: { rows: Market[] }) {
@@ -96,15 +97,14 @@ function TradeTicket() {
   const modeNote = { Standard: 'Sample wallet authorization', Protected: 'Wallet + independent ML-DSA proof', Session: 'Bounded buy policy · sample vault' };
 
   return <aside className="panel trade-ticket" id="trade-ticket" aria-label="Trading ticket">
-    <div className="region-head"><div><h2>Trade</h2><p>Counterflow native model</p></div><Tag tone="warm">Simulation</Tag></div>
-    <div className="segment" aria-label="Trade side">{(['buy', 'sell'] as const).map(item => <button key={item} type="button" aria-pressed={side === item} className={side === item ? 'pressed capitalize' : 'capitalize'} onClick={() => { setSide(item); setAmount(''); setError(''); }}>{item}</button>)}</div>
-    <div className="ticket-order-type">Market order <span>Local simulation</span></div>
+    <div className="segment side-toggle" data-side={side} aria-label="Trade side">{(['buy', 'sell'] as const).map(item => <button key={item} type="button" aria-pressed={side === item} className={side === item ? 'pressed capitalize' : 'capitalize'} onClick={() => { setSide(item); setAmount(''); setError(''); }}>{item}</button>)}</div>
+    <div className="ticket-order-type"><span className="ticket-tab" aria-current="true">Market</span><Tag tone="warm">Simulation</Tag></div>
     <form onSubmit={event => { event.preventDefault(); void review(); }}>
-      <div className="label-row"><label htmlFor="trade-amount">Amount</label><small>Available {selected ? formatAmount(side === 'buy' ? selected.quote : selected.base, 4) : side === 'buy' && mode === 'Standard' ? '25,000 sample' : '0'}</small></div>
-      <div className="amount-control"><input id="trade-amount" inputMode="decimal" placeholder="0.00" value={amount} onChange={event => { setAmount(event.target.value); setError(''); }} /><span>{inputAsset}</span></div>
+      <div className="amount-box"><div className="label-row"><label htmlFor="trade-amount">{side === 'buy' ? 'Buy amount' : 'Sell amount'}</label><small>Available {selected ? formatAmount(side === 'buy' ? selected.quote : selected.base, 4) : side === 'buy' && mode === 'Standard' ? '25,000 sample' : '0'}</small></div>
+      <div className="amount-control"><input id="trade-amount" inputMode="decimal" placeholder="0.00" value={amount} onChange={event => { setAmount(event.target.value); setError(''); }} /><span>{inputAsset}</span></div></div>
       <div className="preset-row">{(side === 'buy' ? ['10', '50', '100', '250'] : ['10000', '25000', '50000', '100000']).map(value => <button type="button" key={value} aria-pressed={amount === value} onClick={() => setAmount(value)}>{Number(value).toLocaleString()}</button>)}</div>
       {draft.issue && <Notice error>{draft.issue}</Notice>}
-      <button type="submit" className="button button-primary ticket-submit" disabled={!draft.quote || busy}>{busy ? 'Preparing order…' : 'Review ' + side}</button>
+      <button type="submit" className="button button-primary ticket-submit" data-side={side} disabled={!draft.quote || busy}>{busy ? 'Preparing order…' : 'Review ' + side}</button>
       <dl className="quote-details">
         <div><dt>Estimated output</dt><dd>{draft.quote ? formatAmount(draft.quote.output) + ' ' + outputAsset : '—'}</dd></div>
         <div><dt>Minimum output</dt><dd>{draft.floor !== undefined ? formatAmount(draft.floor) + ' ' + outputAsset : '—'}</dd></div>
@@ -154,13 +154,12 @@ function TerminalActivity({ native, receipts, id }: { native: boolean; receipts:
 function UnavailableTradeTicket({ native, base, quote }: { native: boolean; base: string; quote: string }) {
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   return <aside className="panel trade-ticket" id="trade-ticket" aria-label="Trading ticket">
-    <div className="region-head"><div><h2>Trade</h2><p>{native ? 'Counterflow native market' : 'External Meteora pool'}</p></div><Tag>{native ? 'Unavailable' : 'Read only'}</Tag></div>
-    <div className="segment" aria-label="Trade side">{(['buy', 'sell'] as const).map(item => <button type="button" key={item} className={side === item ? 'pressed capitalize' : 'capitalize'} aria-pressed={side === item} onClick={() => setSide(item)}>{item}</button>)}</div>
-    <div className="ticket-order-type">Market order <span>Execution unavailable</span></div>
-    <div className="label-row"><label htmlFor="unavailable-amount">Amount</label><small>Balance unavailable</small></div>
-    <div className="amount-control"><input id="unavailable-amount" inputMode="decimal" placeholder="0.00" disabled /><span>{side === 'buy' ? quote : base}</span></div>
+    <div className="segment side-toggle" data-side={side} aria-label="Trade side">{(['buy', 'sell'] as const).map(item => <button type="button" key={item} className={side === item ? 'pressed capitalize' : 'capitalize'} aria-pressed={side === item} onClick={() => setSide(item)}>{item}</button>)}</div>
+    <div className="ticket-order-type"><span className="ticket-tab" aria-current="true">Market</span><Tag>{native ? 'Unavailable' : 'Read only'}</Tag></div>
+    <div className="amount-box"><div className="label-row"><label htmlFor="unavailable-amount">{side === 'buy' ? 'Buy amount' : 'Sell amount'}</label><small>Balance unavailable</small></div>
+    <div className="amount-control"><input id="unavailable-amount" inputMode="decimal" placeholder="0.00" disabled /><span>{side === 'buy' ? quote : base}</span></div></div>
     <dl className="quote-details"><div><dt>Estimated output</dt><dd>—</dd></div><div><dt>Price impact</dt><dd>—</dd></div><div><dt>Trading access</dt><dd>{native ? 'Not connected' : 'Read only'}</dd></div></dl>
-    <button type="button" className="button button-primary ticket-submit" disabled>{side === 'buy' ? 'Buy' : 'Sell'} unavailable</button>
+    <button type="button" className="button button-primary ticket-submit" data-side={side} disabled>{side === 'buy' ? 'Buy' : 'Sell'} unavailable</button>
     <p className="ticket-availability">{native ? 'A deployed market, verified wallet execution and settlement indexing are required before trading becomes available.' : 'This external feed is separate from Counterflow’s native AMM. No verified execution route is available for this pool.'}</p>
     <div className="ticket-links"><a className="text-link" href="/protocol">View protocol status</a>{native && <a className="text-link" href="/settings">Enable local simulation</a>}</div>
   </aside>;
@@ -203,32 +202,38 @@ function ExternalOrSampleTerminal({ id }: { id: string }) {
   }, [id, range, retry, sample]);
 
   const modelEnabled = sample && simulationEnabled;
-  const title = sample ? 'Counterflow / USDC' : market ? market.token_x.symbol + ' / ' + market.token_y.symbol : 'Market detail';
-  return <div className="page-wrap terminal">
-    <div className="market-breadcrumb"><a href="/markets">Markets</a><span>/</span><span>{sample ? 'Counterflow simulation' : 'Meteora DLMM'}</span></div>
-    <header className="panel terminal-overview">
-      <div className="terminal-identity">{sample ? <BrandMark className="market-mark native" size={44} /> : <span className="market-mark"><Coins size={23} aria-hidden="true" /></span>}<div><h1>{title}</h1><div className="terminal-identity-meta">{sample ? <span>{modelEnabled ? 'Native curve → AMM · Simulation' : 'Native curve → AMM · Not connected'}</span> : <><span>Meteora DLMM</span><Address value={id} label="pool address" /></>}</div></div><button className={'icon-button star ' + (favorites.includes(id) ? 'selected' : '')} type="button" aria-label={'Watch ' + title} aria-pressed={favorites.includes(id)} onClick={() => toggleFavorite(id)}><Star size={18} /></button></div>
-      <div className="metric-strip terminal-metrics">
-        <div><span>Price in quote</span><strong>{sample ? modelEnabled ? displayPrice(displaySpotPrice(curves)) + ' USDC' : '—' : displayPrice(market?.current_price)}</strong></div>
-        <div><span>{sample ? 'Funded reserve' : 'Indexed TVL'}</span><strong>{sample ? modelEnabled ? formatAmount(curves.phase === 'amm' ? curves.ammQuote : curves.reserve, 4) + ' USDC' : '—' : displayMoney(market?.tvl)}</strong></div>
-        <div><span>{sample ? 'Reserve progress' : '24h volume'}</span><strong>{sample ? modelEnabled ? progress(curves).toFixed(2) + '%' : '—' : displayMoney(market?.volume?.['24h'])}</strong></div>
-        <div><span>{sample ? 'Market state' : 'Trading access'}</span><strong>{sample ? modelEnabled ? ({ curve: 'Bonding curve', ready: 'Ready to graduate', amm: 'AMM active' })[curves.phase] : 'Not connected' : 'Read only'}</strong></div>
-      </div>
-    </header>
-    {error && <Notice error>{error} <button className="text-link" type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></Notice>}
-    <div className="terminal-source"><span><Database size={14} aria-hidden="true" />{sample ? modelEnabled ? 'Local model · No live settlement' : 'Native deployment and indexing are not connected' : 'Meteora index · Not settlement evidence' + (receivedAt ? ' · ' + new Date(receivedAt).toLocaleTimeString() : '')}</span><a href="#trade-ticket" className="text-link jump-trade">Trade ticket</a></div>
-    <div className="terminal-grid">
-      <div className="terminal-main">
-        {loading ? <section className="panel chart-panel"><Skeleton rows={5} /></section> : <PriceChart quote={sample ? "USDC" : market?.token_y?.symbol ?? "quote"} supply={sample ? 1e9 : undefined} intervals={sample ? undefined : ["5m", "15m", "1h", "1d"]} sample={sample} unavailable={sample && !simulationEnabled} data={sample ? model : live} range={range} onRange={setRange} />}
-        <section className="panel terminal-details">
-          <nav className="tabs" aria-label="Market details">{['Activity', 'Market details', 'Holders', 'Security'].map(item => <button type="button" key={item} className={tab === item ? 'active' : ''} aria-pressed={tab === item} onClick={() => setTab(item)}>{item}</button>)}</nav>
-          {tab === 'Activity' ? <TerminalActivity native={sample} id={id} receipts={snapshot?.history.filter(item => ['buy', 'sell', 'graduate'].includes(item.action)) ?? []} /> :
-            tab === 'Market details' ? <dl className="quote-details padded"><div><dt>Market mechanism</dt><dd>{sample ? 'Native curve → AMM' : 'DLMM bins'}</dd></div><div><dt>{sample ? 'Target funded reserves' : 'Pool account'}</dt><dd>{sample ? formatAmount(GRADUATION_RESERVE) + ' USDC' : <Address value={id} label="pool address" />}</dd></div><div><dt>Settlement</dt><dd>{sample ? modelEnabled ? 'Local only' : 'Unavailable' : 'Solana mainnet (read only)'}</dd></div></dl> :
-            tab === 'Holders' ? <dl className="quote-details padded"><div><dt>Base mint holder count</dt><dd>{!sample && market?.token_x.holders !== undefined ? market.token_x.holders.toLocaleString() : 'Unavailable'}</dd></div><div><dt>Source</dt><dd>{sample ? 'No issued mint' : 'Meteora index'}</dd></div></dl> :
-            <div className="padded"><h3>{sample ? 'Native authorization policy' : 'External market'}</h3><p className="muted">{sample ? modelEnabled ? 'Protected and Session modes cover the sample vault. The same policy identifier is carried into the model AMM.' : 'Native enforcement is not connected in this browser. No protection or successful execution is implied.' : 'Counterflow has no verified protected route for this pool.'}</p><a className="text-link" href="/vault">Review Vault policy</a></div>}
-        </section>
-      </div>
-      {modelEnabled ? <TradeTicket /> : <UnavailableTradeTicket native={sample} base={sample ? 'CFLOW' : market?.token_x.symbol ?? 'Token'} quote={sample ? 'USDC' : market?.token_y.symbol ?? 'Quote'} />}
-    </div>
-  </div>;
+  const title = sample ? 'CFLOW / USDC' : market ? market.token_x.symbol + ' / ' + market.token_y.symbol : 'Market detail';
+  const statusText = sample ? modelEnabled ? 'Simulation · local model, nothing settles on-chain' : 'Not connected · native markets aren’t live yet' : 'Meteora index · read only, not settlement evidence' + (receivedAt ? ' · ' + new Date(receivedAt).toLocaleTimeString() : '');
+  return <TerminalFrame
+    mark={sample ? <BrandMark className="market-mark native" size={36} /> : <span className="market-mark"><Coins size={20} aria-hidden="true" /></span>}
+    title={title}
+    meta={sample ? <span>{modelEnabled ? 'Native curve → AMM' : 'Native curve → AMM · not connected'}</span> : <><span>Meteora DLMM</span><Address value={id} label="pool address" /></>}
+    actions={<button className={'icon-button star ' + (favorites.includes(id) ? 'selected' : '')} type="button" aria-label={'Watch ' + title} aria-pressed={favorites.includes(id)} onClick={() => toggleFavorite(id)}><Star size={16} /></button>}
+    price={sample ? modelEnabled ? displayPrice(displaySpotPrice(curves)) : '—' : displayPrice(market?.current_price)}
+    priceLabel={'Price in ' + (sample ? 'USDC' : market?.token_y.symbol ?? 'quote')}
+    stats={sample ? [
+      { label: 'Funded reserve', value: modelEnabled ? formatAmount(curves.phase === 'amm' ? curves.ammQuote : curves.reserve, 2) + ' USDC' : '—' },
+      { label: 'Curve progress', value: modelEnabled ? progress(curves).toFixed(2) + '%' : '—' },
+      { label: 'Stage', value: modelEnabled ? ({ curve: 'Bonding curve', ready: 'Ready to graduate', amm: 'AMM active' })[curves.phase] : 'Not connected' },
+      { label: 'Trading fee', value: '1.5%' },
+    ] : [
+      { label: 'Liquidity', value: displayMoney(market?.tvl) },
+      { label: '24h volume', value: displayMoney(market?.volume?.['24h']) },
+      { label: 'Holders', value: market?.token_x.holders !== undefined ? market.token_x.holders.toLocaleString() : '—' },
+      { label: 'Trading', value: 'Read only' },
+    ]}
+    chart={<>{error && <Notice error>{error} <button className="text-link" type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></Notice>}{loading ? <section className="panel chart-panel"><Skeleton rows={5} /></section> : <PriceChart quote={sample ? "USDC" : market?.token_y?.symbol ?? "quote"} supply={sample ? 1e9 : undefined} intervals={sample ? undefined : ["5m", "15m", "1h", "1d"]} sample={sample} unavailable={sample && !simulationEnabled} data={sample ? model : live} range={range} onRange={setRange} />}</>}
+    tabs={['Activity', 'Holders', 'Security']} tab={tab} onTab={setTab}
+    panel={tab === 'Activity' ? <TerminalActivity native={sample} id={id} receipts={snapshot?.history.filter(item => ['buy', 'sell', 'graduate'].includes(item.action)) ?? []} /> :
+      tab === 'Holders' ? <dl className="quote-details padded"><div><dt>Base mint holder count</dt><dd>{!sample && market?.token_x.holders !== undefined ? market.token_x.holders.toLocaleString() : 'Unavailable'}</dd></div><div><dt>Source</dt><dd>{sample ? 'No issued mint' : 'Meteora index'}</dd></div></dl> :
+      <div className="padded"><h3>{sample ? 'Native authorization policy' : 'External market'}</h3><p className="muted">{sample ? modelEnabled ? 'Protected and Session modes cover the sample vault. The same policy identifier is carried into the model AMM.' : 'Native enforcement is not connected in this browser. No protection or successful execution is implied.' : 'Counterflow has no verified protected route for this pool.'}</p><a className="text-link" href="/vault">Review Vault policy</a></div>}
+    ticket={modelEnabled ? <TradeTicket /> : <UnavailableTradeTicket native={sample} base={sample ? 'CFLOW' : market?.token_x.symbol ?? 'Token'} quote={sample ? 'USDC' : market?.token_y.symbol ?? 'Quote'} />}
+    info={[
+      { label: 'Mechanism', value: sample ? 'Curve → AMM' : 'DLMM bins' },
+      { label: sample ? 'Graduates at' : 'Pool', value: sample ? formatAmount(GRADUATION_RESERVE, 0) + ' USDC' : <Address value={id} label="pool address" /> },
+      { label: 'Settlement', value: sample ? modelEnabled ? 'Local only' : 'Unavailable' : 'Solana (read only)' },
+      { label: 'Fee split', value: sample ? '0.3 / 0.6 / 0.6%' : 'Set by pool' },
+    ]}
+    status={<><span className="term-conn" data-state={sample ? modelEnabled ? 'waiting' : 'error' : error ? 'error' : 'live'}><span className="status-dot" data-state={sample ? modelEnabled ? 'waiting' : 'error' : error ? 'error' : 'live'} />{statusText}</span><span className="term-status-links"><a className="text-link" href="/protocol">Protocol status</a><a className="text-link" href="/docs">Docs</a></span></>}
+  />;
 }
