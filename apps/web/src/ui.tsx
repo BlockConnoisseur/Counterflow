@@ -48,7 +48,7 @@ export function PageHeader({ eyebrow, title, description, actions }: { eyebrow?:
 }
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
-  return <div className="empty"><Crosshair aria-hidden="true" size={20} /><strong>{title}</strong>{children && <div>{children}</div>}</div>;
+  return <div className="empty"><span className="empty-mark" aria-hidden="true"><Crosshair size={20} /></span><strong>{title}</strong>{children && <div>{children}</div>}</div>;
 }
 
 export function Address({ value, label = 'address' }: { value: string; label?: string }) {
@@ -85,6 +85,8 @@ export function Dialog({ title, children, onClose }: { title: string; children: 
   </dialog>;
 }
 
+const GLASS_SELECTOR = '.panel,.lifecycle-column,.market-preview,.portfolio-summary,.security-visual,.mode-card,.preview-market-row';
+
 export function Shell({ path, children }: { path: string; children: ReactNode }) {
   const { wallet, wallets, connectWallet, disconnectWallet, walletError, walletBusy: walletRequestBusy, nativeBusy, selectWalletAccount, startLab, lab, labError, simulationEnabled, setSimulationEnabled } = useApp();
   const [mockBusy, setMockBusy] = useState(false);
@@ -97,6 +99,26 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
   const home = path === '/';
   const primary = destinations.filter(item => ['/discover', '/markets', '/launch', '/portfolio', '/vault', '/rewards'].includes(item.route));
   const mobile = destinations.filter(item => ['/discover', '/launch', '/vault', '/portfolio'].includes(item.route));
+  useEffect(() => {
+    if (!matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    let frame = 0, event: PointerEvent | null = null, lit: HTMLElement | null = null;
+    const apply = () => {
+      frame = 0;
+      const target = event?.target instanceof Element ? event.target.closest<HTMLElement>(GLASS_SELECTOR) : null;
+      if (lit && lit !== target) lit.classList.remove('cg-lit');
+      lit = target;
+      if (!target || !event) return;
+      const box = target.getBoundingClientRect();
+      target.style.setProperty('--mx', event.clientX - box.left + 'px');
+      target.style.setProperty('--my', event.clientY - box.top + 'px');
+      target.classList.add('cg-lit');
+    };
+    const move = (next: PointerEvent) => { event = next; if (!frame) frame = requestAnimationFrame(apply); };
+    const leave = () => { lit?.classList.remove('cg-lit'); lit = null; };
+    document.addEventListener('pointermove', move, { passive: true });
+    document.documentElement.addEventListener('pointerleave', leave);
+    return () => { cancelAnimationFrame(frame); document.removeEventListener('pointermove', move); document.documentElement.removeEventListener('pointerleave', leave); };
+  }, []);
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
