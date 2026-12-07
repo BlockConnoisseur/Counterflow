@@ -4,6 +4,7 @@
   "vaultProgram": "9PrJMajbAuiGUroFEKLp1v7XFWkyt1dTHTqDznSArcgY",
   "hookProgram": "F3uyD8NsH8XQeHb6pgWZBMKHWLDjU761juWQuSZ7tQju",
   "rewardPublisher": "2qTexd5L7oFuh12TUQ761FhbW5uJ4rVZFyJpxsv8F3Jx",
+  "protocolTreasury": "4B7wvVCA26vx7EJ3QxBiMQ4wfuqz5aVLVVgF2MEA3Kdv",
   "upgradeAuthority": "AenuvWFKansXueHqatz6VNeUAm2bb3CTDZ1QH5Syq6yi",
   "recoveryDelaySlots": 9000,
   "deployed": {

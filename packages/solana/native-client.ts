@@ -1,4 +1,4 @@
-import { address, getAddressDecoder, getSignatureFromTransaction, getTransactionEncoder, type Address, type Blockhash, type Instruction, type ReadonlyUint8Array, type Signature } from '@solana/kit';
+import { address, getAddressDecoder, getBase64EncodedWireTransaction, getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder, getTransactionEncoder, type Address, type Blockhash, type Instruction, type ReadonlyUint8Array, type Signature } from '@solana/kit';
 import type { SolanaTransactionVersion } from '@solana/wallet-standard-features';
 import { createLocalNativeRpc } from './local-rpc.ts';
 import { compileNativeTransaction, signNativeLocalTransaction, supportsNativeWalletVersion } from './native-transaction.ts';
@@ -44,6 +44,10 @@ export interface NativeReceipt {
   checkedAt?: number;
   error?: string;
   persistenceWarning?: string;
+  /** Signed wire bytes (base64). Rebroadcast unchanged while unconfirmed; one signature, one effect. */
+  wire?: string;
+  /** Last time `wire` was broadcast (ms). Rebroadcast waits REBROADCAST_MS after it. */
+  broadcastAt?: number;
   configuration: NativeLocalConfiguration;
 }
 export interface NativeReceiptStore { load(): NativeReceipt[]; save(receipts: readonly NativeReceipt[]): void }
@@ -93,6 +97,11 @@ export function validateNativeConfiguration(configuration: NativeLocalConfigurat
   if (versions.includes(1) && !configuration.v1RuntimeEvidence?.trim()) throw new Error('Record target-runtime v1 evidence before enabling large protected transactions.');
   return createLocalNativeRpc(configuration.endpoint, configuration.genesis, versions);
 }
+const REBROADCAST_MS = 2_000;
+const wireMatches = (wire: string, signature: string) => {
+  try { return getSignatureFromTransaction(getTransactionDecoder().decode(getBase64Encoder().encode(wire))) === signature; }
+  catch { return false; }
+};
 const hash = async (data: ReadonlyUint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(data))), byte => byte.toString(16).padStart(2, '0')).join('');
 async function verifyPrograms(configuration: NativeLocalConfiguration, rpc: ReturnType<typeof createLocalNativeRpc>, signal?: AbortSignal) {
   await Promise.all(configuration.programs.map(async expected => {
@@ -134,6 +143,7 @@ export function createNativeWalletClient(controller: WalletController, store?: N
           (receipt.checkedAt !== undefined && !Number.isFinite(receipt.checkedAt)) ||
           !['submitting', 'simulation-failed', 'submitted', 'submission-unknown', 'processed', 'confirmed', 'finalized', 'failed', 'expired', 'not-submitted'].includes(receipt.status)) continue;
         const restored = { ...receipt, status: receipt.status === 'submitting' ? 'submission-unknown' as const : receipt.status };
+        if (restored.wire !== undefined && !wireMatches(restored.wire, restored.signature)) delete restored.wire;
         const previous = merged.get(receipt.signature);
         merged.set(receipt.signature, previous ? preferNativeReceipt(previous, restored) : restored);
       } catch { /* Ignore malformed local history; it is never execution authority. */ }
@@ -181,13 +191,21 @@ export function createNativeWalletClient(controller: WalletController, store?: N
           slot: String(status.slot), checkedAt: Date.now(), error: undefined });
       }
       const height = await rpc.blockHeight(signal);
+      // Public RPCs drop packets. While the blockhash is valid, resend the identical signed bytes
+      // (same signature: at most one effect), no sooner than REBROADCAST_MS after the last send.
+      let broadcastAt = receipt.broadcastAt;
+      if (height <= BigInt(receipt.lastValidBlockHeight) && receipt.wire && wireMatches(receipt.wire, signature) &&
+        Date.now() - (receipt.broadcastAt ?? receipt.createdAt) >= REBROADCAST_MS) {
+        await rpc.rebroadcast(receipt.wire, signal);
+        broadcastAt = Date.now();
+      }
       // Check status once more after expiry to avoid racing a response that landed between reads.
       if (height > BigInt(receipt.lastValidBlockHeight)) {
         const finalStatus = await rpc.status(signature, signal);
         if (!finalStatus) return record({ ...receipt, status: 'expired', checkedAt: Date.now(), error: 'The blockhash expired without an observed signature. Verify the local ledger before reviewing a new transaction.' });
         return record({ ...receipt, status: finalStatus.err !== null ? 'failed' : finalStatus.confirmationStatus === 'finalized' ? 'finalized' : finalStatus.confirmationStatus === 'confirmed' ? 'confirmed' : 'processed', slot: String(finalStatus.slot), checkedAt: Date.now() });
       }
-      return record({ ...receipt, status: 'submission-unknown', checkedAt: Date.now(), error: 'No signature status is available yet. Check this receipt again before retrying the operation.' });
+      return record({ ...receipt, status: 'submission-unknown', checkedAt: Date.now(), broadcastAt, error: 'No signature status is available yet. Check this receipt again before retrying the operation.' });
     } catch (error) {
       return record({ ...receipt, checkedAt: Date.now(), error: 'Confirmation is unavailable. Retry this signature lookup; do not submit a replacement yet.' });
     }
@@ -236,7 +254,7 @@ export function createNativeWalletClient(controller: WalletController, store?: N
         captured.assertCurrent();
         assertNoPending(captured.account.address, config.genesis);
         receipt = record({ signature: getSignatureFromTransaction(signed), owner: captured.account.address, label, status: 'submitting',
-          version, wireBytes: getTransactionEncoder().encode(signed).length, lastValidBlockHeight: String(lifetime.lastValidBlockHeight), createdAt: Date.now(), configuration: config }, true);
+          version, wireBytes: getTransactionEncoder().encode(signed).length, wire: getBase64EncodedWireTransaction(signed), lastValidBlockHeight: String(lifetime.lastValidBlockHeight), createdAt: Date.now(), configuration: config }, true);
         const result = await rpc.submit(signed, signal, () => {
           captured.assertCurrent();
           assertNoPending(captured.account.address, config.genesis, receipt!.signature);

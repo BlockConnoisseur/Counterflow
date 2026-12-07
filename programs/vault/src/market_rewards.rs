@@ -10,6 +10,14 @@ use solana_sha256_hasher::hashv;
 use counterflow_authorization::{EPOCH_TERMS, EpochIntent, SIGNATURE_BYTES};
 
 pub const EPOCH_SEED: &[u8] = b"cf-reward-epoch";
+/// Publicly known local fixture treasury. Never valid in a `production` build.
+pub const FIXTURE_TREASURY: Pubkey = Pubkey::new_from_array([73; 32]);
+/// Protocol-fee recipient, fixed at compile time from `COUNTERFLOW_PROTOCOL_TREASURY` (base58).
+/// Like every claimant it is paid only into its own active protected (ML-DSA) profile.
+pub const TREASURY: Pubkey = match option_env!("COUNTERFLOW_PROTOCOL_TREASURY") {
+    Some(key) => Pubkey::from_str_const(key),
+    None => FIXTURE_TREASURY,
+};
 pub const CLAIM_SEED: &[u8] = b"cf-holder-claim";
 /// Publicly known local fixture identity. Never valid in a `production` build.
 pub const FIXTURE_PUBLISHER: Pubkey = solana_program::pubkey!("92CudvFbL7Tyw2RkWC7NU1ehdNBSjy8FEG1TsJaN8wgz");
@@ -30,6 +38,9 @@ const fn same_key(a: &Pubkey, b: &Pubkey) -> bool {
 const _: () = {
     assert!(option_env!("COUNTERFLOW_REWARD_PUBLISHER").is_some(), "production builds require COUNTERFLOW_REWARD_PUBLISHER");
     assert!(!same_key(&PUBLISHER, &FIXTURE_PUBLISHER), "production builds must not use the public fixture reward publisher");
+    assert!(option_env!("COUNTERFLOW_PROTOCOL_TREASURY").is_some() && !same_key(&TREASURY, &FIXTURE_TREASURY),
+        "production builds require COUNTERFLOW_PROTOCOL_TREASURY");
+    assert!(!same_key(&TREASURY, &PUBLISHER), "the protocol treasury and reward publisher must differ");
     assert!(option_env!("COUNTERFLOW_VAULT_ID").is_some() && option_env!("COUNTERFLOW_HOOK_ID").is_some(),
         "production builds require COUNTERFLOW_VAULT_ID and COUNTERFLOW_HOOK_ID");
     assert!(!same_key(&counterflow_runtime_common::VAULT_ID, &counterflow_runtime_common::FIXTURE_VAULT_ID)
@@ -120,6 +131,24 @@ pub(super) fn claim_creator(accounts: &[AccountInfo<'_>], args: &[u8]) -> Progra
     Ok(())
 }
 
+/// The protocol share, paid only to the treasury's own active protected profile (like creator fees).
+pub(super) fn claim_protocol(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResult {
+    if accounts.len() != 18 || args.len() != 16 { return Err(ProgramError::InvalidInstructionData); }
+    let mut state = Market::load(&accounts[2])?;
+    if accounts[0].key != &TREASURY { return Err(ProgramError::IllegalOwner); }
+    if read_u64(&args[..8])? != state.ledger.protocol_quote_paid || read_u64(&args[8..])? != state.ledger.protocol_base_paid {
+        return Err(ProgramError::Custom(120));
+    }
+    let quote = checked_sub(allocate(state.ledger.quote_fees).protocol, state.ledger.protocol_quote_paid)?;
+    let base = checked_sub(allocate(state.ledger.base_fees).protocol, state.ledger.protocol_base_paid)?;
+    if quote == 0 && base == 0 { return Err(ProgramError::Custom(121)); }
+    state.ledger.protocol_quote_paid = checked_add(state.ledger.protocol_quote_paid, quote)?;
+    state.ledger.protocol_base_paid = checked_add(state.ledger.protocol_base_paid, base)?;
+    payout(accounts, state, quote, base)?;
+    sol_log_data(&[b"CF_PROTOCOL_1", accounts[2].key.as_ref(), accounts[0].key.as_ref(), &quote.to_le_bytes(), &base.to_le_bytes()]);
+    Ok(())
+}
+
 pub(super) fn claim_holder(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResult {
     if accounts.len() != 20 || args.len() < 24 || (args.len() - 24) % 32 != 0 || args.len() > 24 + 20 * 32 {
         return Err(ProgramError::InvalidInstructionData);
@@ -130,7 +159,7 @@ pub(super) fn claim_holder(accounts: &[AccountInfo<'_>], args: &[u8]) -> Program
     let market = &accounts[2];
     let system = &accounts[16];
     let mut state = Market::load(market)?;
-    if owner.key == &state.creator || owner.key == &PUBLISHER || owner.key == market.key { return Err(ProgramError::IllegalOwner); }
+    if owner.key == &state.creator || owner.key == &PUBLISHER || owner.key == &TREASURY || owner.key == market.key { return Err(ProgramError::IllegalOwner); }
     let end = read_u64(&args[..8])?;
     let quote = read_u64(&args[8..16])?;
     let base = read_u64(&args[16..24])?;

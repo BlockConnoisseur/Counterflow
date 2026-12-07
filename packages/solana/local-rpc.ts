@@ -108,6 +108,15 @@ export function createLocalNativeRpc(endpoint: string, genesis: Blockhash, allow
         return { status: 'submission-unknown' as const, signature };
       }
     },
+    /** Resend already-signed bytes unchanged (no new approval, same signature). Errors are ignored. */
+    async rebroadcast(wireBase64: string, abortSignal?: AbortSignal) {
+      await assertGenesis(abortSignal);
+      try {
+        await rpc.sendTransaction(wireBase64 as ReturnType<typeof getBase64EncodedWireTransaction>, {
+          encoding: 'base64', skipPreflight: false, preflightCommitment: COMMITMENT, maxRetries: 0n,
+        }).send({ abortSignal });
+      } catch { /* Already processed (preflight refuses it), expired or dropped: reconciliation decides by signature. */ }
+    },
     async status(signature: Signature, abortSignal?: AbortSignal) {
       await assertGenesis(abortSignal);
       const result = await rpc.getSignatureStatuses([signature], {

@@ -16,7 +16,7 @@ function mintBytes(plan, supply = 1_000_000_000_000_000n) {
       extension('TokenMetadata', { updateAuthority: null, mint, name: draft.name, symbol: draft.symbol, uri: draft.uri, additionalMetadata: new Map() })] });
 }
 function marketBytes(plan) {
-  const data = new Uint8Array(288); data.set(text.encode('CFMKT003'));
+  const data = new Uint8Array(304); data.set(text.encode('CFMKT004'));
   [plan.accounts.baseMint, plan.accounts.quoteMint, plan.accounts.baseVault, plan.accounts.quoteVault].forEach((key, i) => data.set(encoder.encode(key), 8 + i * 32));
   data.set(encoder.encode(plan.attempt.draft.owner), 200); return data;
 }
@@ -71,7 +71,7 @@ test('review snapshots inputs/config and quotes actual message fee plus native c
   assert.throws(() => { plan.attempt.draft.name = 'mutated'; }, TypeError);
   assert.equal(plan.cost.networkFee, 5000n);
   const sizes = launchAccountSizes(plan.attempt, plan);
-  assert.deepEqual(sizes.map(item => item.bytes), [mintBytes(plan).length, 288, 40, 121, 175, 165]);
+  assert.deepEqual(sizes.map(item => item.bytes), [mintBytes(plan).length, 304, 40, 121, 175, 165]);
   assert.equal(plan.cost.rent, BigInt(sizes.reduce((total, item) => total + 1000 + item.bytes * 10, 0)));
   assert.equal(plan.cost.total, plan.cost.rent + 5000n);
   assert.equal(plan.cost.balance, 10000000n); assert.equal(plan.observation, 'absent');

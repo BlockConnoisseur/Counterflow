@@ -106,7 +106,7 @@ fn native_launch_atomically_creates_immutable_mint_and_market_then_settles_first
     assert_eq!(f.quote_balance(&accounts, f.quote_vault), 0);
     assert_eq!(f.market_values(&accounts), [0; 8]);
     assert_eq!(&value(&accounts, f.market).data[200..232], f.trader.user.as_ref());
-    assert_eq!(value(&accounts, f.market).data.len(), 288);
+    assert_eq!(value(&accounts, f.market).data.len(), 304);
     assert!(mollusk.logger.as_ref().unwrap().borrow().get_recorded_content().iter().any(|line| line.starts_with("Program data: Q0ZfTEFVTkNIXzE=")));
     unchanged_failure(&mollusk, &launch, &accounts);
     unchanged_failure(&mollusk, &ix(mint_to_checked(&TOKEN, &f.trader.mint, &f.base_vault, &f.trader.user, &[], 1, DECIMALS).unwrap()), &accounts);

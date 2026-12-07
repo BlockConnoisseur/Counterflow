@@ -39,7 +39,7 @@ test('finalized indexer reproduces the connected flow and survives restart', { s
   const anchorSlot = Number(evidence.anchorSlot);
   const anchor = await raw('getBlock', [anchorSlot, { encoding: 'json', transactionDetails: 'none', rewards: false, commitment: 'finalized', maxSupportedTransactionVersion: 1 }]);
   const config = validateConfiguration({ version: 1, enabled: true, markets: [],
-    deployment: { endpoint, genesis: evidence.genesis, programs, transactionVersions: [1], v1RuntimeEvidence: 'connected CI rehearsal', rewardPublisher: evidence.publisher },
+    deployment: { endpoint, genesis: evidence.genesis, programs, transactionVersions: [1], v1RuntimeEvidence: 'connected CI rehearsal', rewardPublisher: evidence.publisher, protocolTreasury: evidence.treasury },
     anchor: { slot: anchorSlot, blockhash: anchor.blockhash } });
   const lastStageSlot = Math.max(...evidence.stages.map(s => s.slot));
   while (Number(await raw('getSlot', [{ commitment: 'finalized' }])) < lastStageSlot) await sleep(1000);

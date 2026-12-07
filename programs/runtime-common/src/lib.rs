@@ -49,6 +49,7 @@ pub const TRANSFER: &[u8; 8] = b"CFXFR001";
 pub const MARKET_SEED: &[u8] = b"cf-market";
 pub const MARKET_INIT: &[u8; 8] = b"CFMKINI3";
 pub const CREATOR_CLAIM: &[u8; 8] = b"CFCREAT1";
+pub const PROTOCOL_CLAIM: &[u8; 8] = b"CFPROT01";
 pub const MARKET_SWAP: &[u8; 8] = b"CFMKSWP1";
 pub const MARKET_GRADUATE: &[u8; 8] = b"CFMKGRA1";
 

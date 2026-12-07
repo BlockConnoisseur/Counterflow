@@ -17,6 +17,8 @@ export function validateConfiguration(input) {
   validateNativeConfiguration(input.deployment);
   // Release deployments name their reviewed publisher; the public fixture is a development default only.
   if (input.deployment.rewardPublisher !== undefined) address(input.deployment.rewardPublisher);
+  if (input.deployment.protocolTreasury !== undefined) address(input.deployment.protocolTreasury);
+  if (input.deployment.protocolTreasury !== undefined && input.deployment.protocolTreasury === input.deployment.rewardPublisher) throw new Error('The protocol treasury and reward publisher must differ.');
   integer(input.anchor?.slot); address(input.anchor?.blockhash);
   if (!Array.isArray(input.markets ?? [])) throw new Error('Invalid market display metadata.');
   return structuredClone(input);

@@ -26,7 +26,7 @@ import {
 import { buildNativeLaunch } from '../../packages/solana/native-launch.ts';
 import { buildNativeQuoteWithdrawal, deriveNativeFundingAccounts, depositNativeQuote, prepareVaultTokenAccounts } from '../../packages/solana/native-funding.ts';
 import {
-  claimCreatorRewards, claimHolderRewards, decodeHolderClaim, decodeNativeRewards, decodeRewardEpoch,
+  claimCreatorRewards, claimHolderRewards, claimProtocolFees, decodeHolderClaim, decodeNativeRewards, decodeRewardEpoch,
   deriveHolderClaim, deriveRewardEpoch, holderRewardLeaf, publishRewardEpoch, rewardEpochSigningBytes, rewardEpochTerms, rewardNode, verifyHolderProof,
 } from '../../packages/solana/native-rewards.ts';
 import { deriveNativeMarketAccounts } from '../../packages/solana/native-market.ts';
@@ -35,6 +35,7 @@ import { createLocalNativeRpc } from '../../packages/solana/local-rpc.ts';
 
 const endpoint = process.env.COUNTERFLOW_RPC;
 const publisherPath = process.env.COUNTERFLOW_PUBLISHER_KEYPAIR;
+const treasuryPath = process.env.COUNTERFLOW_TREASURY_KEYPAIR;
 const evidencePath = process.env.COUNTERFLOW_EVIDENCE ?? 'target/connected/evidence.json';
 // Public clusters have no faucet: a funder key pays each participant, and leftovers return to it.
 // Throwaway participant seeds are written beside the evidence so an interrupted run strands nothing.
@@ -92,6 +93,8 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   note('enable_tx_v1 feature account present', { present: Boolean(feature.value) });
 
   const publisher = await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(publisherPath, 'utf8'))));
+  assert.ok(treasuryPath, 'COUNTERFLOW_TREASURY_KEYPAIR is required');
+  const treasury = await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(treasuryPath, 'utf8'))));
   assert.notEqual(publisher.address, '92CudvFbL7Tyw2RkWC7NU1ehdNBSjy8FEG1TsJaN8wgz', 'connected tests never use the public fixture publisher');
   const seeds = funderPath ? [randomBytes(32), randomBytes(32)] : null;
   if (seeds) writeFileSync(`${evidencePath}.participants.json`, JSON.stringify(seeds.map(seed => [...seed])), { mode: 0o600 });
@@ -99,7 +102,7 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
     ? [createKeyPairSignerFromPrivateKeyBytes(seeds[0], true), createKeyPairSignerFromPrivateKeyBytes(seeds[1], true), generateKeyPairSigner()]
     : [generateKeyPairSigner(), generateKeyPairSigner(), generateKeyPairSigner()]);
   const funder = funderPath && await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(funderPath, 'utf8'))));
-  if (!funder) for (const who of [creator, holder, publisher]) {
+  if (!funder) for (const who of [creator, holder, publisher, treasury]) {
     const signature = await raw('requestAirdrop', [who.address, 20_000_000_000, { commitment: 'confirmed' }]);
     for (let i = 0; i < 60 && !(await raw('getSignatureStatuses', [[signature]])).value[0]?.confirmationStatus; i++) await sleep(500);
   }
@@ -121,7 +124,7 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
     throw new Error(`Timed out waiting for ${signature}`);
   }
   if (funder) {
-    await stage('fund participants', funder, [creator, holder, publisher].map(who =>
+    await stage('fund participants', funder, [creator, holder, publisher, treasury].map(who =>
       getTransferSolInstruction({ source: funder, destination: who.address, amount: fundLamports })));
   }
   async function landed(signature) {
@@ -207,7 +210,7 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   assert.equal(await tokenAmount(c.quoteVault), 0n);
   assert.ok(launchStage.logs.some(l => l.startsWith('Program data: Q0ZfTEFVTkNIXzE=')));
   note('launch verified', { baseMint, market: c.market, supply: SUPPLY.toString(), hook: HOOK_PROGRAM });
-  Object.assign(evidence, { publisher: publisher.address, market: c.market, baseMint, quoteMint: quoteMint.address, creator: creator.address, holder: holder.address });
+  Object.assign(evidence, { publisher: publisher.address, treasury: treasury.address, market: c.market, baseMint, quoteMint: quoteMint.address, creator: creator.address, holder: holder.address });
 
   // 3. Enrollment: independent ML-DSA-44 credential per user, prepared verifier rows, proof of possession.
   const deployment = crypto.getRandomValues(new Uint8Array(32));
@@ -377,6 +380,19 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   assert.equal(await tokenAmount(cu.a.baseUser), creatorBase + before.creatorClaimable.base);
   await rejected('repeated creator claim with stale counters', creator, [claimCreatorRewards(cu.a, before.creatorPaid)]);
 
+  // 9b. Protocol share: only the compiled treasury, only into its own active protected profile.
+  await rejected('protocol claim by a non-treasury signer', creator, [claimProtocolFees(cu.a, before.protocolPaid)]);
+  const tr = { a: await deriveNativeMarketAccounts(treasury.address, baseMint, quoteMint.address), credential: ml_dsa44.keygen() };
+  await stage('treasury enrollment', treasury, [enrollProfile(tr.a, deployment, tr.credential.publicKey)]);
+  for (let row = 0; row < 4; row++) await stage(`treasury verifier row ${row + 1}`, treasury, [prepareProfile(tr.a)]);
+  await stage('treasury activation', treasury, [activateProfile(tr.a, ml_dsa44.sign(enrollmentMessage(tr.a, deployment, tr.credential.publicKey), tr.credential.secretKey))]);
+  const protocolBefore = decodeNativeRewards(tr.a, await account(c.market));
+  assert.ok(protocolBefore.protocolClaimable.quote > 0n, 'trading produced a protocol share');
+  await stage('protocol fee claim', treasury, [claimProtocolFees(tr.a, protocolBefore.protocolPaid)]);
+  assert.equal(await tokenAmount(tr.a.quoteUser), protocolBefore.protocolClaimable.quote);
+  assert.equal(await tokenAmount(tr.a.baseUser), protocolBefore.protocolClaimable.base);
+  await rejected('repeated protocol claim with stale counters', treasury, [claimProtocolFees(tr.a, protocolBefore.protocolPaid)], 120);
+
   // 10. Holder epoch: publish an immutable root signed by the test publisher, then claim with a proof.
   const rewards = decodeNativeRewards(h.a, await account(c.market));
   const start = rewards.epochEnd, end = start + 150n;
@@ -410,19 +426,19 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   // 11. Reconciliation: vault balances equal reserves plus unpaid fee liabilities.
   const final = decodeNativeRewards(h.a, await account(c.market));
   const s = final.state;
-  const quoteLiability = s.fees - final.creatorPaid.quote - final.holderPaid.quote;
-  const baseLiability = s.baseFees - final.creatorPaid.base - final.holderPaid.base;
+  const quoteLiability = s.fees - final.creatorPaid.quote - final.holderPaid.quote - final.protocolPaid.quote;
+  const baseLiability = s.baseFees - final.creatorPaid.base - final.holderPaid.base - final.protocolPaid.base;
   assert.equal(await tokenAmount(c.quoteVault), s.ammQuote + quoteLiability, 'quote vault reconciles');
   assert.equal(await tokenAmount(c.baseVault), s.ammBase + s.unallocatedBase + baseLiability, 'base vault reconciles');
   const alloc = allocateFees(s.fees);
   note('reconciled', { quoteVault: String(await tokenAmount(c.quoteVault)), ammQuote: String(s.ammQuote), quoteFees: String(s.fees),
-    protocolQuote: String(alloc.protocol), creatorPaid: String(final.creatorPaid.quote), holderPaid: String(final.holderPaid.quote) });
+    protocolQuote: String(alloc.protocol), protocolPaid: String(final.protocolPaid.quote), creatorPaid: String(final.creatorPaid.quote), holderPaid: String(final.holderPaid.quote) });
 
   // Finality: the last stage reaches finalized commitment on this validator.
   await waitFor(evidence.stages.at(-1).signature, 'finalized');
   note('last stage finalized', { signature: evidence.stages.at(-1).signature });
   if (funder) {
-    for (const who of [creator, holder, publisher]) {
+    for (const who of [creator, holder, publisher, treasury]) {
       const left = BigInt((await raw('getBalance', [who.address, { commitment: 'confirmed' }])).value) - 10_000n;
       if (left > 0n) await stage('return leftover SOL', who, [getTransferSolInstruction({ source: who, destination: funder.address, amount: left })]);
     }

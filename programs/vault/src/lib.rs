@@ -4,7 +4,7 @@ use counterflow_authorization::{
     verify_enrollment_prepared, verify_prepared,
 };
 use counterflow_runtime_common::{
-    ACTIVATE, CREATOR_CLAIM, CANDIDATE_CLOSE, CANDIDATE_OPEN, CANDIDATE_PREPARE, CANDIDATE_PROVE,
+    ACTIVATE, CREATOR_CLAIM, PROTOCOL_CLAIM, CANDIDATE_CLOSE, CANDIDATE_OPEN, CANDIDATE_PREPARE, CANDIDATE_PROVE,
     CANDIDATE_ROTATE, ENROLL, HOOK_ID, MARKET_GRADUATE, MARKET_INIT, MARKET_SWAP, PERMIT_LEN, PERMIT_SEED,
     PREPARE, PROFILE_SEED, Permit, RECOVERY_CLEAR, RECOVERY_CONFIGURE, RECOVERY_FINISH,
     RECOVERY_REQUEST, RECOVERY_VETO, TRANSFER, VAULT_ID, check_system, create_pda, grow_pda,
@@ -104,6 +104,8 @@ pub fn process_instruction(
         market_rewards::claim_holder(accounts, args)
     } else if tag == CREATOR_CLAIM {
         market_rewards::claim_creator(accounts, args)
+    } else if tag == PROTOCOL_CLAIM {
+        market_rewards::claim_protocol(accounts, args)
     } else {
         Err(ProgramError::InvalidInstructionData)
     }

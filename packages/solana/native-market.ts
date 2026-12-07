@@ -204,7 +204,7 @@ export function decodeActiveProfile(a: EnrollmentAccounts, { address, programAdd
 }
 
 export function decodeNativeMarket(a: NativeMarketAccounts, { address, programAddress, data }: NativeAccount): CurveState {
-  if (address !== a.market || programAddress !== VAULT_PROGRAM || data.length !== 288 || text.decode(data.slice(0, 8)) !== 'CFMKT003' ||
+  if (address !== a.market || programAddress !== VAULT_PROGRAM || data.length !== 304 || text.decode(data.slice(0, 8)) !== 'CFMKT004' ||
       [a.baseMint, a.quoteMint, a.baseVault, a.quoteVault].some((key, index) => keyAt(data, 8 + index * 32) !== key)) {
     throw new Error('The requested native market does not match the account configuration.');
   }

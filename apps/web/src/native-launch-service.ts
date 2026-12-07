@@ -119,7 +119,7 @@ export function launchAccountSizes(attempt: LaunchAttempt, built: BuiltLaunch) {
     symbol: attempt.draft.symbol, uri: attempt.draft.uri, additionalMetadata: new Map() });
   return [
     { label: 'Mint and immutable metadata', address: built.accounts.baseMint, bytes: getMintSize([extension('TransferHook', { authority: SYSTEM_PROGRAM, programId: HOOK_PROGRAM }), extension('MetadataPointer', { authority: null, metadataAddress: built.accounts.baseMint }), metadata]) },
-    { label: 'Native market', address: built.accounts.market, bytes: 288 },
+    { label: 'Native market', address: built.accounts.market, bytes: 304 },
     { label: 'Hook policy', address: built.accounts.policy, bytes: 40 },
     { label: 'Hook account list', address: built.accounts.extra, bytes: 8 + 4 + 4 + 3 * 35 },
     { label: 'Base reserve account', address: built.accounts.baseVault, bytes: getTokenSize([extension('ImmutableOwner', {}), extension('TransferHookAccount', { transferring: false })]), mint: built.accounts.baseMint, program: TOKEN_2022_PROGRAM },

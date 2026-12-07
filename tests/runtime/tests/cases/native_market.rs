@@ -174,7 +174,7 @@ impl MarketFixture {
 
     fn market_values(&self, accounts: &[(Pubkey, Account)]) -> [u64; 8] {
         let state = &value(accounts, self.market).data;
-        assert_eq!(&state[..8], b"CFMKT003");
+        assert_eq!(&state[..8], b"CFMKT004");
         std::array::from_fn(|index| {
             u64::from_le_bytes(state[136 + 8 * index..144 + 8 * index].try_into().unwrap())
         })
@@ -803,5 +803,28 @@ fn native_rewards_pay_real_fees_and_reject_duplicate_forged_or_redirected_claims
     reject(&mollusk, &claim, &accounts);
     assert_eq!(balance(&accounts, f.base_vault), sell.next.base + seed.surplus_base + allocate(sell.next.base_fees).protocol);
     assert_eq!(f.quote_balance(&accounts, f.quote_vault), sell.next.quote + allocate(sell.next.quote_fees).protocol + 1);
-    eprintln!("native rewards settled creator and holder payouts in both assets; reserves and protocol fees retained");
+    // Protocol share: only the compiled treasury, only into its own active protected profile.
+    let mut treasury = Fixture::new();
+    treasury.user = Pubkey::new_from_array([73; 32]);
+    treasury.profile = Pubkey::find_program_address(&[b"cf-profile", treasury.user.as_ref()], &VAULT_ID).0;
+    treasury.mint = f.trader.mint;
+    treasury.held = Pubkey::find_program_address(&[treasury.profile.as_ref(), TOKEN.as_ref(), treasury.mint.as_ref()], &ASSOCIATED_TOKEN).0;
+    let treasury_quote = Pubkey::find_program_address(&[treasury.profile.as_ref(), QUOTE_TOKEN.as_ref(), f.quote_mint.as_ref()], &ASSOCIATED_TOKEN).0;
+    accounts.extend([(treasury.user, Account { lamports: 10_000_000_000, ..Account::default() }), (treasury.profile, Account::default()),
+        (treasury.permit(f.base_vault, treasury.held), Account::default()),
+        (treasury.held, Account { lamports: 1, ..Account::default() }), (treasury_quote, Account { lamports: 1, ..Account::default() })]);
+    let protocol = Instruction::new_with_bytes(VAULT_ID, &[b"CFPROT01".as_slice(), &[0u8; 16]].concat(), f.claim_accounts(&treasury, treasury_quote));
+    reject(&mollusk, &protocol, &accounts); // The treasury has no active protected profile yet.
+    let impostor = Instruction::new_with_bytes(VAULT_ID, &[b"CFPROT01".as_slice(), &[0u8; 16]].concat(), f.claim_accounts(&holder, quote_dest));
+    reject(&mollusk, &impostor, &accounts);
+    enroll_fixture(&mollusk, &mut accounts, &treasury);
+    let mut redirected = protocol.clone(); redirected.accounts[6] = rw(quote_dest);
+    reject(&mollusk, &redirected, &accounts);
+    checked(&mollusk, &protocol, &mut accounts);
+    assert_eq!(balance(&accounts, treasury.held), allocate(sell.next.base_fees).protocol);
+    assert_eq!(f.quote_balance(&accounts, treasury_quote), allocate(sell.next.quote_fees).protocol);
+    reject(&mollusk, &protocol, &accounts); // Stale paid counters.
+    assert_eq!(balance(&accounts, f.base_vault), sell.next.base + seed.surplus_base);
+    assert_eq!(f.quote_balance(&accounts, f.quote_vault), sell.next.quote + 1);
+    eprintln!("native rewards settled creator, holder and protocol payouts in both assets; reserves intact");
 }

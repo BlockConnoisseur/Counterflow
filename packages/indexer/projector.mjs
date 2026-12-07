@@ -2,7 +2,7 @@ import { address, getProgramDerivedAddress, isOffCurveAddress } from '@solana/ki
 import { SUPPLY, initialCurve, swap, graduate, progress } from '../protocol/curve.ts';
 import { allocateFees } from '../protocol/fees.ts';
 import { associatedToken, deriveNativeMarketAccounts, VAULT_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from '../solana/native-market.ts';
-import { deriveRewardEpoch, REWARD_PUBLISHER } from '../solana/native-rewards.ts';
+import { deriveRewardEpoch, PROTOCOL_TREASURY, REWARD_PUBLISHER } from '../solana/native-rewards.ts';
 import { publicKey, utf8 } from '../solana/native-wire.ts';
 import { nativeEvents, nativeInstructions, transactionKeys } from './events.mjs';
 import { digest, integer } from './source.mjs';
@@ -11,7 +11,8 @@ export const json = value => JSON.parse(JSON.stringify(value, (_, v) => typeof v
 export function initialProjection(config) {
   return { markets: {}, profiles: {}, tokens: {}, trades: [], claims: [], epochs: [], custodyTransfers: [], changes: [], signatures: {},
     lastSlot: config.anchor.slot, lastHash: config.anchor.blockhash, blockHashes: {}, transactions: 0, failedTransactions: 0,
-    rewardPublisher: config.deployment?.rewardPublisher ?? REWARD_PUBLISHER };
+    rewardPublisher: config.deployment?.rewardPublisher ?? REWARD_PUBLISHER,
+    protocolTreasury: config.deployment?.protocolTreasury ?? PROTOCOL_TREASURY };
 }
 function amount(value) {
   if (typeof value !== 'string' || !/^\d{1,20}$/.test(value) || BigInt(value) > 18446744073709551615n) throw new Error('Invalid raw token amount.');
@@ -31,7 +32,7 @@ function tokenRows(rows, keys) {
 function attribute(state, market, row) {
   const authority = row.authority;
   const profileOwner = state.profiles[authority];
-  const excluded = authority === market.market || authority === (state.rewardPublisher ?? REWARD_PUBLISHER) || authority === '11111111111111111111111111111111';
+  const excluded = authority === market.market || authority === (state.rewardPublisher ?? REWARD_PUBLISHER) || authority === (state.protocolTreasury ?? PROTOCOL_TREASURY) || authority === '11111111111111111111111111111111';
   return { account: row.account, authority, owner: profileOwner ?? authority, balance: row.balance,
     custody: excluded ? 'excluded' : profileOwner ? 'protected-profile' : isOffCurveAddress(address(authority)) ? 'excluded' : 'wallet' };
 }
@@ -48,7 +49,7 @@ async function launch(state, event, slot, signature, config) {
   const metadata = config.markets?.find(m => m.baseMint === event.baseMint && m.quoteMint === event.quoteMint);
   const record = { ...event, createdSlot: slot, creationSignature: signature, symbol: event.symbol ?? metadata?.symbol ?? null, quoteSymbol: metadata?.quoteSymbol ?? null,
     metadataSource: event.nonce ? 'creator-on-chain' : metadata ? 'local-configuration' : null, decimals: 6, quoteDecimals: 6, state: initialCurve(), supply: SUPPLY,
-    creatorPaid: { quote: 0n, base: 0n }, holderPaid: { quote: 0n, base: 0n }, reserved: { quote: 0n, base: 0n }, epochEnd: BigInt(slot) };
+    creatorPaid: { quote: 0n, base: 0n }, holderPaid: { quote: 0n, base: 0n }, reserved: { quote: 0n, base: 0n }, protocolPaid: { quote: 0n, base: 0n }, epochEnd: BigInt(slot) };
   state.markets[event.market] = record;
   state.tokens[event.baseVault] = { account: event.baseVault, mint: event.baseMint, authority: event.market, balance: SUPPLY, decimals: 6, program: TOKEN_2022_PROGRAM };
   record.initialHoldings = [attribute(state, record, state.tokens[event.baseVault])];
@@ -97,9 +98,17 @@ async function eventProjection(state, event, context) {
         if (event[asset] !== allocated - market.creatorPaid[asset]) throw new Error('Creator claim does not reconcile with accrued fees.');
         market.creatorPaid[asset] += event[asset];
       }
+    } else if (event.kind === 'protocol-claim') {
+      if (event.owner !== (state.protocolTreasury ?? PROTOCOL_TREASURY)) throw new Error('Protocol claim has the wrong beneficiary.');
+      market.protocolPaid ??= { quote: 0n, base: 0n };
+      for (const asset of ['quote', 'base']) {
+        const allocated = allocateFees(asset === 'quote' ? market.state.fees : market.state.baseFees).protocol;
+        if (event[asset] !== allocated - market.protocolPaid[asset]) throw new Error('Protocol claim does not reconcile with accrued fees.');
+        market.protocolPaid[asset] += event[asset];
+      }
     } else {
       const epoch = state.epochs.find(e => e.epoch === event.epoch);
-      if (!epoch || epoch.market !== event.market || [market.creator, market.market, state.rewardPublisher ?? REWARD_PUBLISHER].includes(event.owner) || state.claims.some(c => c.epoch === event.epoch && c.owner === event.owner)) throw new Error('Duplicate or unauthorized holder claim.');
+      if (!epoch || epoch.market !== event.market || [market.creator, market.market, state.rewardPublisher ?? REWARD_PUBLISHER, state.protocolTreasury ?? PROTOCOL_TREASURY].includes(event.owner) || state.claims.some(c => c.epoch === event.epoch && c.owner === event.owner)) throw new Error('Duplicate or unauthorized holder claim.');
       for (const asset of ['quote', 'base']) {
         epoch.paid[asset] += event[asset];
         if (epoch.paid[asset] > epoch[asset] || market.reserved[asset] < event[asset]) throw new Error('Holder claim exceeds reserved funds.');
@@ -134,8 +143,8 @@ function applyBalances(state, pre, post, context, newMarkets) {
     const base = state.tokens[market.baseVault];
     const quote = post.get(market.quoteVault);
     const ledger = market.state;
-    const expectedBase = (ledger.phase === 'amm' ? ledger.ammBase + ledger.unallocatedBase : SUPPLY - ledger.sold) + ledger.baseFees - market.creatorPaid.base - market.holderPaid.base;
-    const expectedQuote = (ledger.phase === 'amm' ? ledger.ammQuote : ledger.reserve) + ledger.fees - market.creatorPaid.quote - market.holderPaid.quote;
+    const expectedBase = (ledger.phase === 'amm' ? ledger.ammBase + ledger.unallocatedBase : SUPPLY - ledger.sold) + ledger.baseFees - market.creatorPaid.base - market.holderPaid.base - (market.protocolPaid?.base ?? 0n);
+    const expectedQuote = (ledger.phase === 'amm' ? ledger.ammQuote : ledger.reserve) + ledger.fees - market.creatorPaid.quote - market.holderPaid.quote - (market.protocolPaid?.quote ?? 0n);
     if ((base && base.balance < expectedBase) || (quote && (quote.program !== TOKEN_PROGRAM || quote.authority !== market.market || quote.balance < expectedQuote))) throw new Error('Native vault balances do not back principal and fee liabilities.');
   }
 }
@@ -192,6 +201,7 @@ export function marketView(market, state) {
     volumeQuote: trades.reduce((n, t) => n + t.quoteAmount, 0n), allocations,
     creatorPaid: market.creatorPaid, holderPaid: market.holderPaid, reserved: market.reserved,
     creatorClaimable: { quote: allocations.quote.creator - market.creatorPaid.quote, base: allocations.base.creator - market.creatorPaid.base },
+    protocolPaid: market.protocolPaid ?? { quote: 0n, base: 0n },
     lastTrade: trades.at(-1) ?? null });
 }
 export function holdingsView(state, { market: marketKey, owner } = {}) {

@@ -293,6 +293,35 @@ test('upgradeable deployment gate pins the executable pointer and full program-d
   assert.equal(f.state.signRequests, 0); assert.equal(f.state.sent, 0);
 });
 
+test('reconcile rebroadcasts the identical signed bytes while unconfirmed, without a new approval', async t => {
+  const f = await fixture(t);
+  f.state.status = null;
+  let saved = [];
+  const store = { load: () => structuredClone(saved), save(receipts) { saved = structuredClone(receipts); } };
+  const client = createNativeWalletClient(f.controller, store);
+  const receipt = await client.sendNativeInstructions([f.instruction], f.config);
+  assert.equal(receipt.status, 'submission-unknown');
+  const sentBefore = f.state.sent;
+  assert.equal(sentBefore, 1, 'no immediate resend');
+  assert.equal((await client.reconcile(receipt.signature)).status, 'submission-unknown');
+  assert.equal(f.state.sent, sentBefore, 'no resend within the rebroadcast interval');
+  saved = saved.map(r => ({ ...r, createdAt: r.createdAt - 5_000, broadcastAt: undefined }));
+  client.refresh();
+  assert.equal((await client.reconcile(receipt.signature)).status, 'submission-unknown');
+  assert.equal(f.state.sent, sentBefore + 1);
+  assert.equal(f.state.wires.at(-1), f.state.wires[0]);
+  assert.equal(f.state.signRequests, 1);
+  // Stored bytes that do not carry this signature are discarded on restore and never broadcast.
+  saved = saved.map(r => ({ ...r, broadcastAt: undefined, createdAt: r.createdAt - 5_000, wire: Buffer.from(new Uint8Array(64)).toString('base64') }));
+  const restored = createNativeWalletClient(f.controller, store);
+  assert.equal(restored.receipts[0].wire, undefined);
+  const sentRestored = f.state.sent;
+  await restored.reconcile(receipt.signature);
+  assert.equal(f.state.sent, sentRestored);
+  f.state.status = 'confirmed';
+  assert.equal((await restored.reconcile(receipt.signature)).status, 'confirmed');
+});
+
 test('a saved pre-send signature survives later storage failure without a duplicate approval', async t => {
   const f = await fixture(t);
   let saved = [], writes = 0;

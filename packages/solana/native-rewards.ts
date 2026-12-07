@@ -4,6 +4,8 @@ import { decodeNativeMarket, HOOK_PROGRAM, SYSTEM_PROGRAM, TOKEN_2022_PROGRAM, T
 import { integerBytes, ix, join, publicKey, ro, rw, signer, utf8 } from './native-wire.ts';
 
 export const REWARD_PUBLISHER = address('92CudvFbL7Tyw2RkWC7NU1ehdNBSjy8FEG1TsJaN8wgz');
+/** Local fixture treasury ([73; 32]); release deployments configure their own (`deployment.protocolTreasury`). */
+export const PROTOCOL_TREASURY = address('5w5aSyzkAmgYBcG3qop5EuLgpbMhAe7rnneuFkGjYKYc');
 type Account = { address: Address; programAddress: Address; data: ReadonlyUint8Array };
 const keyAt = (data: Account['data'], offset: number) => getAddressDecoder().decode(Uint8Array.from(data.slice(offset, offset + 32)));
 const u64 = (data: Account['data'], offset: number) => new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(offset, true);
@@ -15,14 +17,17 @@ export function decodeNativeRewards(a: NativeMarketAccounts, account: Account) {
   const creatorPaid = { quote: u64(data, 232), base: u64(data, 240) };
   const holderPaid = { quote: u64(data, 248), base: u64(data, 256) };
   const reserved = { quote: u64(data, 264), base: u64(data, 272) };
+  const protocolPaid = { quote: u64(data, 288), base: u64(data, 296) };
   const allocation = { quote: allocateFees(state.fees), base: allocateFees(state.baseFees) };
   for (const asset of ['quote', 'base'] as const) {
-    if (creatorPaid[asset] > allocation[asset].creator || holderPaid[asset] + reserved[asset] > allocation[asset].holders) {
+    if (creatorPaid[asset] > allocation[asset].creator || holderPaid[asset] + reserved[asset] > allocation[asset].holders ||
+      protocolPaid[asset] > allocation[asset].protocol) {
       throw new Error('Reward counters exceed collected fees. Claims are unavailable.');
     }
   }
-  return { creator, creatorPaid, holderPaid, reserved, allocation, epochEnd: u64(data, 280),
-    creatorClaimable: { quote: allocation.quote.creator - creatorPaid.quote, base: allocation.base.creator - creatorPaid.base }, state };
+  return { creator, creatorPaid, holderPaid, reserved, protocolPaid, allocation, epochEnd: u64(data, 280),
+    creatorClaimable: { quote: allocation.quote.creator - creatorPaid.quote, base: allocation.base.creator - creatorPaid.base },
+    protocolClaimable: { quote: allocation.quote.protocol - protocolPaid.quote, base: allocation.base.protocol - protocolPaid.base }, state };
 }
 
 function payoutAccounts(a: NativeMarketAccounts) {
@@ -33,6 +38,11 @@ function payoutAccounts(a: NativeMarketAccounts) {
 
 export function claimCreatorRewards(a: NativeMarketAccounts, paid: { quote: bigint; base: bigint }) {
   return ix(VAULT_PROGRAM, 'CFCREAT1', payoutAccounts(a), join(integerBytes(paid.quote, 8), integerBytes(paid.base, 8)));
+}
+
+/** Protocol share to the treasury's own protected profile; `a` is derived for the treasury owner. */
+export function claimProtocolFees(a: NativeMarketAccounts, paid: { quote: bigint; base: bigint }) {
+  return ix(VAULT_PROGRAM, 'CFPROT01', payoutAccounts(a), join(integerBytes(paid.quote, 8), integerBytes(paid.base, 8)));
 }
 
 export async function deriveRewardEpoch(market: Address, endSlot: bigint) {

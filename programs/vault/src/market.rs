@@ -21,8 +21,8 @@ pub(super) const QUOTE_TOKEN: Pubkey = spl_token_interface::ID;
 const ASSOCIATED_TOKEN: Pubkey =
     solana_program::pubkey!("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 // v3 binds the creator to the mint authority and accounts for payouts independently.
-const DOMAIN: &[u8; 8] = b"CFMKT003";
-const MARKET_LEN: usize = 288;
+const DOMAIN: &[u8; 8] = b"CFMKT004";
+const MARKET_LEN: usize = 304;
 pub(super) const DECIMALS: u8 = 6;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,6 +49,8 @@ pub(super) struct Ledger {
     pub(super) holder_quote_reserved: u64,
     pub(super) holder_base_reserved: u64,
     pub(super) epoch_end: u64,
+    pub(super) protocol_quote_paid: u64,
+    pub(super) protocol_base_paid: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,11 +174,13 @@ impl Ledger {
         };
         let expected_base = base
             .checked_add(self.base_fees.checked_sub(self.creator_base_paid)
-                .and_then(|n| n.checked_sub(self.holder_base_paid)).ok_or(curve_error(Error::InvalidState))?)
+                .and_then(|n| n.checked_sub(self.holder_base_paid))
+                .and_then(|n| n.checked_sub(self.protocol_base_paid)).ok_or(curve_error(Error::InvalidState))?)
             .ok_or(curve_error(Error::Overflow))?;
         let expected_quote = quote
             .checked_add(self.quote_fees.checked_sub(self.creator_quote_paid)
-                .and_then(|n| n.checked_sub(self.holder_quote_paid)).ok_or(curve_error(Error::InvalidState))?)
+                .and_then(|n| n.checked_sub(self.holder_quote_paid))
+                .and_then(|n| n.checked_sub(self.protocol_quote_paid)).ok_or(curve_error(Error::InvalidState))?)
             .ok_or(curve_error(Error::Overflow))?;
         if actual_base < expected_base || actual_quote < expected_quote {
             return Err(ProgramError::Custom(107));
@@ -229,6 +233,8 @@ impl Market {
                 holder_quote_reserved: read_amount(264)?,
                 holder_base_reserved: read_amount(272)?,
                 epoch_end: read_amount(280)?,
+                protocol_quote_paid: read_amount(288)?,
+                protocol_base_paid: read_amount(296)?,
             },
         })
     }
@@ -265,6 +271,7 @@ impl Market {
             ledger.creator_quote_paid, ledger.creator_base_paid,
             ledger.holder_quote_paid, ledger.holder_base_paid,
             ledger.holder_quote_reserved, ledger.holder_base_reserved, ledger.epoch_end,
+            ledger.protocol_quote_paid, ledger.protocol_base_paid,
         ]) { chunk.copy_from_slice(&field.to_le_bytes()); }
         Ok(())
     }

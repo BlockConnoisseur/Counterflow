@@ -38,6 +38,11 @@ solana-keygen new --no-bip39-passphrase --silent --force -o "$publisher" >/dev/n
 COUNTERFLOW_REWARD_PUBLISHER="$(solana-keygen pubkey "$publisher")"
 export COUNTERFLOW_REWARD_PUBLISHER
 echo "test reward publisher: $COUNTERFLOW_REWARD_PUBLISHER (throwaway, local only)"
+treasury="$run/treasury.json"
+solana-keygen new --no-bip39-passphrase --silent --force -o "$treasury" >/dev/null
+COUNTERFLOW_PROTOCOL_TREASURY="$(solana-keygen pubkey "$treasury")"
+export COUNTERFLOW_PROTOCOL_TREASURY
+echo "test protocol treasury: $COUNTERFLOW_PROTOCOL_TREASURY (throwaway, local only)"
 
 cargo-build-sbf --tools-version "$PLATFORM_TOOLS" --arch v3 --manifest-path programs/transfer-hook/Cargo.toml --sbf-out-dir "$run/sbf" -- --locked
 cargo-build-sbf --tools-version "$PLATFORM_TOOLS" --arch v3 --manifest-path programs/vault/Cargo.toml --sbf-out-dir "$run/sbf" -- --locked
@@ -60,7 +65,7 @@ done
 solana -u "$rpc" feature status txv1aq4pp281K9um3tnPgkfX8UqtFT6wcVW3hNezGLL | tee "$run/feature-tx-v1.txt"
 grep -q "active" "$run/feature-tx-v1.txt" || { echo "Transaction V1 is not active on this validator" >&2; exit 1; }
 
-export COUNTERFLOW_RPC="$rpc" COUNTERFLOW_PUBLISHER_KEYPAIR="$publisher" COUNTERFLOW_EVIDENCE="$run/evidence.json"
+export COUNTERFLOW_RPC="$rpc" COUNTERFLOW_PUBLISHER_KEYPAIR="$publisher" COUNTERFLOW_TREASURY_KEYPAIR="$treasury" COUNTERFLOW_EVIDENCE="$run/evidence.json"
 # Sequential: the indexer check consumes the flow's evidence and finalized blocks.
 node --test --test-reporter=spec tests/connected/native-flow.test.mjs 2>&1 | tee "$run/connected.log"
 [[ "${PIPESTATUS[0]}" -eq 0 ]] || exit 1

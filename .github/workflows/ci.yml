@@ -76,8 +76,8 @@ jobs:
           grep -q "require COUNTERFLOW_VAULT_ID and COUNTERFLOW_HOOK_ID" err.txt
       - name: Release build accepts complete reviewed settings
         run: |
-          COUNTERFLOW_VAULT_ID=$(jq -r .vaultProgram deploy/devnet/programs.json) COUNTERFLOW_HOOK_ID=$(jq -r .hookProgram deploy/devnet/programs.json)           COUNTERFLOW_REWARD_PUBLISHER=$(jq -r .rewardPublisher deploy/devnet/programs.json) COUNTERFLOW_RECOVERY_DELAY_SLOTS=216000             cargo check --locked --manifest-path programs/vault/Cargo.toml --features production
-          if COUNTERFLOW_VAULT_ID=$(jq -r .vaultProgram deploy/devnet/programs.json) COUNTERFLOW_HOOK_ID=$(jq -r .hookProgram deploy/devnet/programs.json)              COUNTERFLOW_REWARD_PUBLISHER=$(jq -r .rewardPublisher deploy/devnet/programs.json) COUNTERFLOW_RECOVERY_DELAY_SLOTS=64              cargo check --locked --manifest-path programs/vault/Cargo.toml --features production 2>err.txt; then
+          COUNTERFLOW_VAULT_ID=$(jq -r .vaultProgram deploy/devnet/programs.json) COUNTERFLOW_HOOK_ID=$(jq -r .hookProgram deploy/devnet/programs.json)           COUNTERFLOW_REWARD_PUBLISHER=$(jq -r .rewardPublisher deploy/devnet/programs.json) COUNTERFLOW_RECOVERY_DELAY_SLOTS=216000 COUNTERFLOW_PROTOCOL_TREASURY=$(jq -r .protocolTreasury deploy/devnet/programs.json)             cargo check --locked --manifest-path programs/vault/Cargo.toml --features production
+          if COUNTERFLOW_VAULT_ID=$(jq -r .vaultProgram deploy/devnet/programs.json) COUNTERFLOW_HOOK_ID=$(jq -r .hookProgram deploy/devnet/programs.json)              COUNTERFLOW_REWARD_PUBLISHER=$(jq -r .rewardPublisher deploy/devnet/programs.json) COUNTERFLOW_RECOVERY_DELAY_SLOTS=64 COUNTERFLOW_PROTOCOL_TREASURY=$(jq -r .protocolTreasury deploy/devnet/programs.json)              cargo check --locked --manifest-path programs/vault/Cargo.toml --features production 2>err.txt; then
             echo "production build accepted a 64-slot recovery delay" >&2; exit 1
           fi
           grep -q "COUNTERFLOW_RECOVERY_DELAY_SLOTS >= 216000" err.txt
@@ -87,6 +87,7 @@ jobs:
           export COUNTERFLOW_HOOK_ID=$(jq -r .hookProgram deploy/devnet/programs.json)
           export COUNTERFLOW_REWARD_PUBLISHER=$(jq -r .rewardPublisher deploy/devnet/programs.json)
           export COUNTERFLOW_RECOVERY_DELAY_SLOTS=$(jq -r .recoveryDelaySlots deploy/devnet/programs.json)
+          export COUNTERFLOW_PROTOCOL_TREASURY=$(jq -r .protocolTreasury deploy/devnet/programs.json)
           for program in transfer-hook vault; do
             cargo-build-sbf --tools-version "$PLATFORM_TOOLS" --arch v3 --manifest-path "programs/$program/Cargo.toml" --sbf-out-dir target/sbf-devnet -- --locked
           done
@@ -132,6 +133,8 @@ jobs:
             target/connected/*.txt
             target/connected/*.log
             !target/connected/publisher.json
+            !target/connected/treasury.json
+            !target/connected/*.participants.json
           if-no-files-found: warn
 
   native-api-container:

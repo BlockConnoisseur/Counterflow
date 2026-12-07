@@ -99,9 +99,9 @@ test('curve and AMM account in the right asset and graduation preserves all fee 
 test('native account decoder rejects old fee schedules rather than relabeling their accrual', () => {
   const key = address('11111111111111111111111111111111');
   const a = { market: key, baseMint: key, quoteMint: key, baseVault: key, quoteVault: key };
-  const data = new Uint8Array(288);
+  const data = new Uint8Array(304);
   const encode = getAddressEncoder();
-  data.set(new TextEncoder().encode('CFMKT003'));
+  data.set(new TextEncoder().encode('CFMKT004'));
   for (const offset of [8, 40, 72, 104]) data.set(encode.encode(key), offset);
   new DataView(data.buffer).setBigUint64(176, 15_000_000n, true);
   const account = { address: key, programAddress: VAULT_PROGRAM, data };

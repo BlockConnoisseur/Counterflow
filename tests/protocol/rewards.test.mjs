@@ -58,8 +58,8 @@ test('rounding dust is never assigned beyond either fee budget and odd proofs re
 });
 test('native reward decoding rejects inconsistent counters and old market versions', async () => {
   const a = await deriveNativeMarketAccounts(alice, key(50), key(51));
-  const data = new Uint8Array(288), view = new DataView(data.buffer), encode = getAddressEncoder();
-  data.set(new TextEncoder().encode('CFMKT003'));
+  const data = new Uint8Array(304), view = new DataView(data.buffer), encode = getAddressEncoder();
+  data.set(new TextEncoder().encode('CFMKT004'));
   for (const [i, k] of [a.baseMint,a.quoteMint,a.baseVault,a.quoteVault].entries()) data.set(encode.encode(k), 8 + 32*i);
   data.set(encode.encode(alice), 200); view.setBigUint64(176, 1500n, true); view.setBigUint64(232, 100n, true);
   const account = { address: a.market, programAddress: VAULT_PROGRAM, data };

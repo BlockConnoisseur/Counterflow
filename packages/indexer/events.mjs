@@ -17,7 +17,7 @@ function fields(line) {
 }
 function decode(parts) {
   const tag = parts[0].toString('utf8');
-  const lengths = { CF_SWAP_2: 11, CF_MIGRATE_1: 5, CF_CREATOR_1: 5, CF_HOLDER_1: 6, CF_EPOCH_1: 4, CF_LAUNCH_1: 9, CF_QUOTE_DEPOSIT_1: 8, CF_QUOTE_WITHDRAW_1: 8 };
+  const lengths = { CF_SWAP_2: 11, CF_MIGRATE_1: 5, CF_CREATOR_1: 5, CF_PROTOCOL_1: 5, CF_HOLDER_1: 6, CF_EPOCH_1: 4, CF_LAUNCH_1: 9, CF_QUOTE_DEPOSIT_1: 8, CF_QUOTE_WITHDRAW_1: 8 };
   if (!(tag in lengths)) {
     if (['CF_KEY_ROTATED_1', 'CF_RECOVERY_CONFIG_1', 'CF_RECOVERY_REQUEST_1', 'CF_RECOVERY_VETOED_1', 'CF_RECOVERY_FINALIZED_1', 'CF_RECOVERY_CLEARED_1'].includes(tag)) return null;
     throw new Error(`Unknown native event schema ${tag}.`);
@@ -32,6 +32,7 @@ function decode(parts) {
   }
   if (tag === 'CF_MIGRATE_1') return { kind: 'graduation', market, base: number(parts[2]), quote: number(parts[3]), surplus: number(parts[4]) };
   if (tag === 'CF_CREATOR_1') return { kind: 'creator-claim', market, owner: key(parts[2]), quote: number(parts[3]), base: number(parts[4]) };
+  if (tag === 'CF_PROTOCOL_1') return { kind: 'protocol-claim', market, owner: key(parts[2]), quote: number(parts[3]), base: number(parts[4]) };
   if (tag === 'CF_HOLDER_1') return { kind: 'holder-claim', market, epoch: key(parts[2]), owner: key(parts[3]), quote: number(parts[4]), base: number(parts[5]) };
   if (tag === 'CF_LAUNCH_1') {
     if (parts[5].length !== 32 || parts[6].length < 1 || parts[6].length > 32 || parts[7].length < 2 || parts[7].length > 10 || parts[8].length < 1 || parts[8].length > 200) throw new Error('Malformed launch metadata.');
