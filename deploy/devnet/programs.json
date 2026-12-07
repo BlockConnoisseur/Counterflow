@@ -5,26 +5,33 @@
   "hookProgram": "F3uyD8NsH8XQeHb6pgWZBMKHWLDjU761juWQuSZ7tQju",
   "rewardPublisher": "CoTZekH6WZa1kGL1Jo3ahY5AkgAFu1pAXEPfC7b6aLLf",
   "protocolTreasury": "4B7wvVCA26vx7EJ3QxBiMQ4wfuqz5aVLVVgF2MEA3Kdv",
-  "upgradeAuthority": "AenuvWFKansXueHqatz6VNeUAm2bb3CTDZ1QH5Syq6yi",
+  "upgradeAuthority": "D1mvtiJj5pGnj1wiZTxf28KAaaKj4gz8LikQSAhSjSck",
   "recoveryDelaySlots": 9000,
   "deployed": {
-    "source": "Vault: CI run 47861635132 (ci/devnet-programs), artifact sbf-devnet, platform-tools v1.57. Hook: CI run 47827274092 (identical bytes rebuilt since).",
+    "source": "Vault: CI run 47865078655 (ci/devnet-programs), artifact sbf-devnet, upgraded by the deployer, then authority moved to governance. Hook: identical bytes re-deployed by a governed upgrade (ML-DSA proposal, timelock, permissionless execute).",
     "vault": {
       "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
       "programData": "5P6HsHMzy1sLWaehWGrAW56S58p5ZAcKBsgSLxrddAH5",
-      "slot": 530516995,
-      "elfSha256": "31b1c801d4359357dfa94f42757047a0f3129ff291d312f22671b0f7c0c1356e",
-      "programDataSha256": "4ae6702ddd844170e4218aba948d5a0112e09a17a6c2a8c9245f648b9829e5c0",
-      "upgradedFrom": "17e9f43a284347ae512dd4b5cf852781fd1ba86cd150872f0aa24b358d0d105c"
+      "slot": 530521394,
+      "elfSha256": "e2621ca4b5f1362ede87c8f262312eb1e3d27d8869239bcc1b3ffef715d487f8",
+      "programDataSha256": "1da686160c9c98b84b349d439eff9c26f511ab5dc5b953af562752dd73ce95f4",
+      "upgradedFrom": "31b1c801d4359357dfa94f42757047a0f3129ff291d312f22671b0f7c0c1356e",
+      "upgradeSignature": "62cM45BHEwP16DN2XgnzHwkwBjPenNTaJXqpYek3BqgG5CnGUukynjQZv3J3mj9NaTKnTZWpR4a28KBG2T8Rt8Kg"
     },
     "hook": {
       "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
       "programData": "Ai2EwgtAogbuo8fKPzbFx7zCgxhYLfswiWiBdu1S4LWi",
-      "slot": 530487793,
+      "slot": 530522786,
       "elfSha256": "031020bc171d09574c6d897da73f13072451fa32279cfcd537eb9fb37c78575b",
-      "programDataSha256": "0ae1485ecf20fbc598a29b7364ce70c9713b2597daffd59259d1f48b11ca7e1f"
+      "programDataSha256": "8285baf7c540be83a3580f5492787349e8cff2d2536beabbf08f6ae4290885a4",
+      "governedUpgrade": {
+        "proposal": "5PhtsFd9cPkqxrBtxFqc7SqeYTph3CKwfYSsjEVJD1aK6mihmTQ3AMdge6EvhNjUwqEyC7Kz6CkECofZsLF2hsn1",
+        "execution": "62p5nF73788679pqeLHqx8c1nZ1A9wCXdHQwiaK2fYMJhop4NiDFdQGK9eWAQgxmioP21a4BXZxRB3ox1iaHBtsV",
+        "bufferSha256": "6bb4cbecf3ad8ca665c4184d7b438ba334ecef202d59beb3ee6883bce3d86dad",
+        "dueSlot": 530522770
+      }
     },
-    "verified": "solana program dump bytes equal the CI artifact for both programs (7 Dec 2026, after the vault upgrade)"
+    "verified": "Program bytes equal the CI artifact for both programs; both upgrade authorities are the governance PDA (7 Dec 2026)."
   },
   "note": "Devnet test identities only. Never reuse for mainnet; production identities are assigned by the authorized release process.",
   "retiredRewardPublishers": [
@@ -34,5 +41,6 @@
     }
   ],
   "upgradeGovernor": "5icZWK3w6dETGepZuu6WaN6ufxsyesNTKpfn5Ni2MnUt",
-  "upgradeDelaySlots": 300
+  "upgradeDelaySlots": 300,
+  "upgradeAuthorityNote": "Governance PDA (seed cf-upgrade-authority, vault program). Upgrades need the governor ML-DSA-44 proof plus a 300-slot timelock; the former Ed25519 deployer AenuvWF… holds no authority since 7 Dec 2026."
 }
