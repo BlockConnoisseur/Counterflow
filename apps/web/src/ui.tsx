@@ -3,7 +3,7 @@ import { Activity, ArrowUpRight, BookOpen, ChevronDown, Command, Compass, Copy, 
 import { Toaster, toast } from 'sonner';
 import { navigate, useApp } from './state.tsx';
 import { shortId } from './data.ts';
-import { CounterflowField, Select } from './effects.tsx';
+import { Select } from './effects.tsx';
 import emblem from '../../../assets/brand/Counterflow_Brand_Kit/brand/favicon-64.png';
 import orbital from '../../../assets/brand/Counterflow_Brand_Kit/brand/logo-selected.webp';
 const TurnkeyIntegration = lazy(() => import('./turnkey.tsx'));
@@ -114,7 +114,7 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
   const navLink = (item: typeof destinations[number], parent = false) => <a key={item.route} href={item.route} aria-current={section === item.route ? 'page' : parent ? 'location' : undefined} onClick={() => setPanel(null)}><item.icon size={16} strokeWidth={2} aria-hidden="true" />{item.label}</a>;
 
   return <>
-    <CounterflowField />
+    <div className="gradient-field" aria-hidden="true"><i /><i /><i /><i /></div>
     <a className="skip-link" href="#main-content">Skip to content</a>
     <header className={'topbar ' + (home ? 'marketing-topbar' : 'app-topbar')}>
       <div className="topbar-inner">
@@ -134,7 +134,7 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
       </div>
     </header>
     <main id="main-content" className={home ? 'marketing-main' : 'app-main'} tabIndex={-1}>{children}</main>
-    {home ? <footer className="glass-footer"><div className="footer-orbit" aria-hidden="true" /><div className="glass-footer-top"><div><Wordmark /><p>Value flows forward.<br />Verification flows back.</p></div><div className="footer-links"><nav aria-label="Product footer"><span>Product</span><a href="/discover">Discover</a><a href="/launch">Launch a token</a><a href="/vault">Security vault</a><a href="/portfolio">Portfolio</a></nav><nav aria-label="Protocol footer"><span>Resources</span><a href="/docs">Documentation</a><a href="/protocol">Protocol status</a><a href="/explorer">Verification explorer</a><a href="/settings">Settings</a></nav></div></div><div className="glass-wordmark" aria-hidden="true">Counterflow</div><div className="footer-base"><span>Independent authorization on Solana.</span><span>© {new Date().getFullYear()} Counterflow</span></div></footer> : <footer className="app-footer"><span>Counterflow</span><nav aria-label="Resources"><a href="/protocol">Protocol</a><a href="/docs">Docs</a><a href="/settings">Settings</a></nav><span>Solana</span></footer>}
+    {home ? <footer className="glass-footer"><div className="glass-footer-top"><div><Wordmark /><p>Value flows forward.<br />Verification flows back.</p></div><div className="footer-links"><nav aria-label="Product footer"><span>Product</span><a href="/discover">Discover</a><a href="/launch">Launch a token</a><a href="/vault">Security vault</a><a href="/portfolio">Portfolio</a></nav><nav aria-label="Protocol footer"><span>Resources</span><a href="/docs">Documentation</a><a href="/protocol">Protocol status</a><a href="/explorer">Verification explorer</a><a href="/settings">Settings</a></nav></div></div><div className="glass-wordmark" aria-hidden="true">Counterflow</div><div className="footer-base"><span>Independent authorization on Solana.</span><span>© {new Date().getFullYear()} Counterflow</span></div></footer> : <footer className="app-footer"><span>Counterflow</span><nav aria-label="Resources"><a href="/protocol">Protocol</a><a href="/docs">Docs</a><a href="/settings">Settings</a></nav><span>Solana</span></footer>}
     {!home && <nav className="mobile-nav" aria-label="Mobile primary">{mobile.map(item => navLink(item))}</nav>}
     {panel === 'nav' && <Dialog title="Counterflow workspace" onClose={() => setPanel(null)}><nav className="dialog-nav" aria-label="All destinations">{destinations.map(item => navLink(item))}</nav></Dialog>}
     {panel === 'search' && <Dialog title="Search Counterflow" onClose={() => setPanel(null)}>

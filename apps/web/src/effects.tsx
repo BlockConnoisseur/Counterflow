@@ -56,93 +56,24 @@ export function Select({ label, value, options, onChange }: { label: string; val
   </div>;
 }
 
-const ticks = Array.from({ length: 36 }, (_, i) => i * 10);
-
 /** Counterflow seal: the intent sits at the centre; the wallet ring closes forward,
  *  the independent proof ring closes backward, and both lock on the same terms. */
-export function CounterSeal({ stage = 3, idle = true }: { stage?: number; idle?: boolean }) {
-  return <svg className={'counter-seal stage-' + stage + (idle ? ' idle' : '')} viewBox="0 0 240 240" aria-hidden="true">
-    <ellipse className="seal-orbit" cx="120" cy="120" rx="116" ry="58" transform="rotate(-28 120 120)" />
+export function CounterSeal({ stage = 3 }: { stage?: number }) {
+  return <svg className={'counter-seal stage-' + stage} viewBox="0 0 240 240" aria-hidden="true">
     <g className="seal-forward">
       <circle className="seal-track" cx="120" cy="120" r="92" />
       <circle className="seal-ring seal-wallet" cx="120" cy="120" r="92" pathLength="100" transform="rotate(-90 120 120)" />
-      <circle className="seal-head" cx="120" cy="28" r="4" />
     </g>
     <g className="seal-backward">
       <circle className="seal-track" cx="120" cy="120" r="74" />
       <circle className="seal-ring seal-proof" cx="120" cy="120" r="74" pathLength="100" transform="rotate(-90 120 120) scale(1 -1) translate(0 -240)" />
-      <g className="seal-lattice">{ticks.map(angle => <line key={angle} x1="120" y1="54" x2="120" y2={angle % 30 ? 58 : 61} transform={`rotate(${angle} 120 120)`} />)}</g>
     </g>
     <g className="seal-intent">
       <rect x="84" y="96" width="72" height="48" rx="10" />
       <line x1="96" y1="110" x2="132" y2="110" /><line x1="96" y1="120" x2="144" y2="120" /><line x1="96" y1="130" x2="120" y2="130" />
     </g>
     <path className="seal-check" d="M104 120 l11 11 l22 -24" pathLength="100" />
-    <path className="seal-join" d="M108 28 a12 12 0 0 1 24 0 M108 46 a12 12 0 0 0 24 0" />
   </svg>;
-}
-
-/** Live background: value particles drift forward, verification particles drift back,
- *  and faint links form where the two meet. Paused for reduced motion, hidden tabs and the motion toggle. */
-export function CounterflowField() {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const canvas = ref.current;
-    const context = canvas?.getContext('2d');
-    if (!canvas || !context) return;
-    const media = matchMedia('(prefers-reduced-motion: reduce)');
-    const root = document.documentElement;
-    type Particle = { x: number; lane: number; speed: number; dir: 1 | -1; phase: number; size: number };
-    let width = 0, height = 0, particles: Particle[] = [], frame = 0, time = 0, last = 0;
-    let colors = { forward: '#e9e4d6', back: '#9fc2bb' };
-    const readColors = () => {
-      const style = getComputedStyle(root);
-      colors = { forward: style.getPropertyValue('--warm-ivory').trim() || colors.forward, back: style.getPropertyValue('--pale-mineral').trim() || colors.back };
-    };
-    const seed = () => {
-      const dpr = Math.min(devicePixelRatio || 1, 1.5);
-      width = innerWidth; height = innerHeight;
-      canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
-      context.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const count = Math.min(120, Math.round(width * height / 11000));
-      particles = Array.from({ length: count }, (_, i) => ({ x: Math.random() * width, lane: Math.random() * height, speed: .12 + Math.random() * .38, dir: i % 2 ? -1 : 1, phase: Math.random() * Math.PI * 2, size: .6 + Math.random() * 1.1 }));
-      readColors();
-    };
-    const y = (p: Particle) => p.lane + Math.sin(p.x * .004 + p.phase + time * .0002 * p.dir) * 26;
-    const draw = () => {
-      context.clearRect(0, 0, width, height);
-      const points = particles.map(p => ({ p, x: p.x, y: y(p) }));
-      context.lineWidth = .6;
-      for (const a of points) if (a.p.dir === 1) for (const b of points) {
-        if (b.p.dir !== -1) continue;
-        const dx = a.x - b.x, dy = a.y - b.y, d = dx * dx + dy * dy;
-        if (d < 4900) { context.globalAlpha = (1 - d / 4900) * .22; context.strokeStyle = colors.back; context.beginPath(); context.moveTo(a.x, a.y); context.lineTo(b.x, b.y); context.stroke(); }
-      }
-      for (const { p, x, y: py } of points) {
-        context.globalAlpha = .5; context.strokeStyle = context.fillStyle = p.dir === 1 ? colors.forward : colors.back;
-        context.lineWidth = p.size;
-        context.beginPath(); context.moveTo(x - p.dir * p.speed * 34, py); context.lineTo(x, py); context.stroke();
-        context.globalAlpha = .8; context.beginPath(); context.arc(x, py, p.size, 0, Math.PI * 2); context.fill();
-      }
-      context.globalAlpha = 1;
-    };
-    const paused = () => media.matches || document.hidden || root.dataset.motion === 'paused';
-    const tick = (now: number) => {
-      const step = Math.min(now - (last || now), 50); last = now;
-      time += step;
-      for (const p of particles) { p.x += p.dir * p.speed * step * .06; if (p.x > width + 40) p.x = -40; else if (p.x < -40) p.x = width + 40; }
-      draw();
-      frame = paused() ? 0 : requestAnimationFrame(tick);
-    };
-    const sync = () => { if (!paused() && !frame) { last = 0; frame = requestAnimationFrame(tick); } else if (paused()) { cancelAnimationFrame(frame); frame = 0; draw(); } };
-    const resize = () => { seed(); draw(); };
-    seed(); draw(); sync();
-    const themeObserver = new MutationObserver(() => { readColors(); draw(); sync(); });
-    themeObserver.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-motion'] });
-    addEventListener('resize', resize); document.addEventListener('visibilitychange', sync); media.addEventListener('change', sync);
-    return () => { cancelAnimationFrame(frame); themeObserver.disconnect(); removeEventListener('resize', resize); document.removeEventListener('visibilitychange', sync); media.removeEventListener('change', sync); };
-  }, []);
-  return <canvas ref={ref} className="counterflow-field" aria-hidden="true" />;
 }
 
 export function Starfield({ paused = false }: { paused?: boolean }) {
