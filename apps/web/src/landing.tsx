@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, ChevronLeft, ChevronRight, Coins, Fingerprint, LockKeyhole, Pause, Play, RefreshCw } from 'lucide-react';
-import { AsciiLock, Reveal, Skeleton, Starfield } from './effects.tsx';
+import { CounterSeal, Reveal, Skeleton, Starfield } from './effects.tsx';
 import SpotlightCard from './components/SpotlightCard.tsx';
 import { BrandMark } from './ui.tsx';
 import { indexedAmount, useNativeData, type IndexedMarket } from './native-data.ts';
@@ -17,7 +17,7 @@ function SecuritySequence() {
   }, [step, running]);
   const stages = ['Define the intent', 'Wallet authorization', 'Independent proof', 'Enforce the same terms'];
   return <SpotlightCard className="security-visual" spotlightColor="var(--pale-mineral)" intensity={.08} proximity={0} borderGlow={.3}>
-    <AsciiLock closed={step === 3} animate={step === 3} />
+    <CounterSeal stage={step} idle={!running} />
     <div className="sequence-track" aria-label="Authorization stages">{stages.map((stage, index) => <button key={stage} type="button" aria-pressed={step === index} className={step >= index ? 'reached' : ''} onClick={() => { setRunning(false); setStep(index); }}><span>{index + 1}</span><small>{stage}</small></button>)}</div>
     <div className="sequence-bottom"><span aria-live="polite">{stages[step]}</span><button type="button" className="icon-button" aria-label="Replay authorization illustration" disabled={running} onClick={() => { setStep(0); setRunning(true); }}><RefreshCw size={17} /></button></div>
   </SpotlightCard>;
@@ -39,9 +39,10 @@ const modes = [
 ];
 
 export function Overview() {
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(() => document.documentElement.dataset.motion === 'paused');
   const [mode, setMode] = useState(1);
   const selected = modes[mode];
+  useEffect(() => { document.documentElement.dataset.motion = paused ? 'paused' : ''; }, [paused]);
   return <div className={'space-home' + (paused ? ' motion-paused' : '')}>
     <section className="space-hero">
       <Starfield paused={paused} />

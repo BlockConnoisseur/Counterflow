@@ -8,7 +8,7 @@ import { ActivityTable } from './markets.tsx';
 import { isAddress } from './data.ts';
 import { navigate, useApp, useStored } from './state.tsx';
 import { Address, Dialog, Empty, Notice, PageHeader, Tag } from './ui.tsx';
-import { AsciiLock, Select, Skeleton } from './effects.tsx';
+import { CounterSeal, Select, Skeleton } from './effects.tsx';
 import { NativeLaunch } from './native-launch.tsx';
 import { NativePortfolio } from './native-markets.tsx';
 import { useNativeData } from './native-data.ts';
@@ -197,7 +197,7 @@ export function Launch() {
       {saveError && <Notice error>{saveError}</Notice>}
       <button className="button button-primary" type="button" onClick={saveConfiguration}>Save reviewed configuration</button>
     </Dialog>}
-    {saved && <Dialog title="Configuration saved" onClose={() => setSaved(false)}><div className="launch-confirmation"><AsciiLock animate /><h3>{draft.name} is ready for your next step.</h3><p>The configuration is saved in this browser. Artwork is a temporary preview. No token has been published and no transaction has been signed.</p><button className="button button-primary" type="button" onClick={() => setSaved(false)}>Back to configuration</button></div></Dialog>}
+    {saved && <Dialog title="Configuration saved" onClose={() => setSaved(false)}><div className="launch-confirmation"><CounterSeal /><h3>{draft.name} is ready for your next step.</h3><p>The configuration is saved in this browser. Artwork is a temporary preview. No token has been published and no transaction has been signed.</p><button className="button button-primary" type="button" onClick={() => setSaved(false)}>Back to configuration</button></div></Dialog>}
   </div>;
 }
 

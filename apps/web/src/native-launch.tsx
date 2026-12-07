@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { verifyNativeDeployment } from '../../../packages/solana/native-client.ts';
 import { loadRewardConfiguration, type RewardConfiguration } from './rewards-data.ts';
 import { Address, Dialog, Notice } from './ui.tsx';
-import { AsciiLock } from './effects.tsx';
+import { CounterSeal } from './effects.tsx';
 import { useApp } from './state.tsx';
 import { LaunchReviewGate, launchPending, launchRetryAllowed, observeLaunch, prepareInterruptedLaunchRecovery, prepareLaunchReview, startAnotherLaunch, submitLaunchPlan, type LaunchDraft, type LaunchPlan } from './native-launch-service.ts';
 
@@ -101,7 +101,7 @@ export function NativeLaunch({ name, symbol }: { name: string; symbol: string })
     </>}
     {error && <Notice error>{error}</Notice>}
     {plan && <Dialog title={finalized ? 'Finalized native market' : plan.receipt || plan.recoveryRequired ? 'Saved launch attempt' : 'Review native launch'} onClose={() => { if (!busy && !nativeBusy) { gate.current.invalidate(); setPlan(undefined); } }}>
-      {finalized && <AsciiLock animate />}<h3>{plan.attempt.draft.name} · {plan.attempt.draft.symbol}</h3>
+      {finalized && <CounterSeal />}<h3>{plan.attempt.draft.name} · {plan.attempt.draft.symbol}</h3>
       <p>{finalized ? 'The matching market and immutable mint were read at finalized commitment on the configured local validator.' : 'This review uses the saved launch identity shown below. Its immutable details and creator are bound to this attempt.'}</p>
       {(plan.attempt.draft.name !== name.trim() || plan.attempt.draft.symbol !== symbol || plan.attempt.draft.uri !== uri || plan.attempt.draft.quoteMint !== quoteMint) && <Notice>The saved attempt has different details from the current form. Reconcile it before starting another token.</Notice>}
       <dl className="quote-details"><div><dt>Creator</dt><dd><Address value={plan.attempt.draft.owner} label="launch creator" /></dd></div><div><dt>Mint</dt><dd><Address value={plan.accounts.baseMint} label="launch mint" /></dd></div><div><dt>Market</dt><dd><Address value={plan.accounts.market} label="launch market" /></dd></div><div><dt>Quote mint</dt><dd><Address value={plan.accounts.quoteMint} label="quote mint" /></dd></div><div><dt>Network</dt><dd>Local validator</dd></div><div><dt>Market observation</dt><dd>{plan.observation === 'absent' ? 'Not observed' : plan.observation + ' · slot ' + plan.observedSlot}</dd></div></dl>
