@@ -64,3 +64,39 @@ test('multisig approvals carry the buffer, and proposals decode their approval s
   assert.deepEqual(extend.accounts.map(a => a.address).slice(0, 2), [await programDataAddress(HOOK_PROGRAM), HOOK_PROGRAM]);
   assert.equal(extend.accounts[3].address, governor);
 });
+
+test('a vault self-upgrade keeps the invoked vault program writable, and a vetoed upgrade names its buffer and proposer', async () => {
+  const { AccountRole, getCompiledTransactionMessageDecoder, signTransaction } = await import('@solana/kit');
+  const { cancelUpgrade, keepProgramWritable, programDataAddress } = await import('../../packages/solana/native-governance.ts');
+  const { compileNativeV1, compileNativeTransaction } = await import('../../packages/solana/native-transaction.ts');
+  const payer = await generateKeyPairSigner(), proposer = (await generateKeyPairSigner()).address, buffer = (await generateKeyPairSigner()).address;
+  const lifetime = { blockhash: '11111111111111111111111111111111', lastValidBlockHeight: 1n };
+  const execute = await executeUpgrade(payer.address, proposer, VAULT_PROGRAM, buffer);
+  assert.equal(execute.accounts.find(a => a.address === VAULT_PROGRAM).role, AccountRole.READONLY, 'builders refuse an invoked, writable address');
+  assert.equal((await executeUpgrade(payer.address, proposer, HOOK_PROGRAM, buffer)).accounts.find(a => a.address === HOOK_PROGRAM).role, AccountRole.WRITABLE);
+  const decode = tx => getCompiledTransactionMessageDecoder().decode(tx.messageBytes);
+  const compiled = compileNativeV1(payer.address, [execute], lifetime), patched = keepProgramWritable(compiled, VAULT_PROGRAM);
+  const before = decode(compiled), after = decode(patched);
+  const writable = m => m.staticAccounts.slice(0, m.staticAccounts.length - m.header.numReadonlyNonSignerAccounts);
+  assert.ok(!writable(before).includes(VAULT_PROGRAM) && writable(after).includes(VAULT_PROGRAM));
+  assert.deepEqual(writable(after).filter(a => a !== VAULT_PROGRAM), writable(before), 'no other account changes its role');
+  assert.deepEqual([...after.staticAccounts].sort(), [...before.staticAccounts].sort());
+  // Every instruction still names the same program and the same accounts in the same order.
+  const resolved = m => [m.staticAccounts[m.instructionHeaders[0].programAccountIndex], ...m.instructionPayloads[0].instructionAccountIndices.map(i => m.staticAccounts[i])];
+  assert.deepEqual(resolved(after), resolved(before));
+  assert.deepEqual(resolved(after), [VAULT_PROGRAM, ...execute.accounts.map(a => a.address)]);
+  assert.equal(after.lifetimeToken, before.lifetimeToken); assert.deepEqual(after.configValues, before.configValues);
+  assert.ok((await signTransaction([payer.keyPair], patched)).signatures[payer.address], 'the patched message signs normally');
+  // Refused: a signed transaction, a program that is not there, and a transaction without the loader.
+  assert.throws(() => keepProgramWritable(patched, VAULT_PROGRAM), /not a read-only account/);
+  await assert.rejects(async () => keepProgramWritable(await signTransaction([payer.keyPair], compiled), VAULT_PROGRAM), /before signing/);
+  const noLoader = compileNativeV1(payer.address, [{ ...execute, accounts: execute.accounts.filter(a => a.address !== LOADER_V3) }], lifetime);
+  assert.throws(() => keepProgramWritable(noLoader, VAULT_PROGRAM), /upgradeable loader/);
+
+  const proof = new Uint8Array(2420);
+  await assert.rejects(cancelUpgrade(payer.address, HOOK_PROGRAM, buffer, proof), /returns the buffer rent/);
+  const veto = await cancelUpgrade(payer.address, HOOK_PROGRAM, buffer, proof, proposer);
+  assert.deepEqual(veto.accounts.slice(3).map(a => a.address), [proposer, buffer, await upgradeAuthority(), LOADER_V3]);
+  assert.equal((await cancelUpgrade(payer.address, HOOK_PROGRAM, HOOK_PROGRAM, proof)).accounts.length, 3, 'a finalize proposal has no buffer');
+  assert.ok(await programDataAddress(VAULT_PROGRAM) && compileNativeTransaction);
+});

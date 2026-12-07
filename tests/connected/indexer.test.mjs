@@ -11,6 +11,7 @@ import { createFinalizedRpc, validateConfiguration } from '../../packages/indexe
 import { openIndexerStore, createIngester } from '../../packages/indexer/store.mjs';
 import { createNativeApi } from '../../packages/indexer/api.mjs';
 import { HOOK_PROGRAM, VAULT_PROGRAM } from '../../packages/solana/native-market.ts';
+import { programDataPin } from '../../packages/solana/program-pin.ts';
 
 const endpoint = process.env.COUNTERFLOW_RPC, evidencePath = process.env.COUNTERFLOW_EVIDENCE;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -32,7 +33,7 @@ test('finalized indexer reproduces the connected flow and survives restart', { s
     if (info.owner === 'BPFLoaderUpgradeab1e11111111111111111111111') {
       const programData = getAddressDecoder().decode(bytes.subarray(4, 36));
       const code = (await raw('getAccountInfo', [programData, { encoding: 'base64', commitment: 'finalized' }])).value;
-      identity.programData = { address: programData, dataSha256: createHash('sha256').update(Buffer.from(code.data[0], 'base64')).digest('hex') };
+      identity.programData = { address: programData, ...await programDataPin(Buffer.from(code.data[0], 'base64')) };
     }
     programs.push(identity);
   }

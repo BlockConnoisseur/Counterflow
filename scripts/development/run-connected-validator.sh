@@ -98,7 +98,8 @@ governed_buffer() {
 }
 buffer="$(governed_buffer "$run/hook-grown.so")"
 vault_buffer="$(governed_buffer "$run/sbf/counterflow_vault.so")"
-echo "governed upgrade buffers: hook $buffer, vault $vault_buffer"
+cancel_buffer="$(governed_buffer "$run/sbf/counterflow_transfer_hook.so")"
+echo "governed upgrade buffers: hook $buffer, vault $vault_buffer, to be vetoed $cancel_buffer"
 # One identity file, so the second governance run reuses the governors' enrolled ML-DSA keys.
 export COUNTERFLOW_GOVERNOR_KEYPAIRS="$governors" COUNTERFLOW_UPGRADE_BUFFER="$buffer" COUNTERFLOW_IDENTITY_STATE="$run/governance-identity.json"
 export COUNTERFLOW_RPC="$rpc" COUNTERFLOW_PUBLISHER_KEYPAIR="$publisher" COUNTERFLOW_TREASURY_KEYPAIR="$treasury" COUNTERFLOW_EVIDENCE="$run/evidence.json"
@@ -108,10 +109,11 @@ node --test --test-reporter=spec tests/connected/native-flow.test.mjs 2>&1 | tee
 node --test --test-reporter=spec tests/connected/indexer.test.mjs 2>&1 | tee -a "$run/connected.log"
 [[ "${PIPESTATUS[0]}" -eq 0 ]] || exit 1
 # Last: a governed upgrade changes program code, which ends the indexer's archive range.
-COUNTERFLOW_EXPECT_GROWTH=1 COUNTERFLOW_GOVERNANCE_EVIDENCE="$run/governance.json" node --test --test-reporter=spec tests/connected/governance.test.mjs 2>&1 | tee -a "$run/connected.log"
+# First the hook, to a larger ELF, with a second proposal vetoed and its buffer rent returned.
+COUNTERFLOW_EXPECT_GROWTH=1 COUNTERFLOW_CANCEL_BUFFER="$cancel_buffer" COUNTERFLOW_GOVERNANCE_EVIDENCE="$run/governance.json" \
+  node --test --test-reporter=spec tests/connected/governance.test.mjs 2>&1 | tee -a "$run/connected.log"
+[[ "${PIPESTATUS[0]}" -eq 0 ]] || exit 1
+# Then the vault upgrades itself through the same 2-of-3 proposal, approval and timelock.
+COUNTERFLOW_UPGRADE_TARGET=vault COUNTERFLOW_UPGRADE_BUFFER="$vault_buffer" COUNTERFLOW_GOVERNANCE_EVIDENCE="$run/governance-vault.json" \
+  node --test --test-reporter=spec tests/connected/governance.test.mjs 2>&1 | tee -a "$run/connected.log"
 exit "${PIPESTATUS[0]}"
-# OPEN (audit finding 1b): the vault cannot be upgraded through its own governance instruction.
-# The loader needs the target program account writable, and a transaction may not mark the
-# program it invokes writable (CI run 47907613222 failed here at transaction compile). Until the
-# vault's upgrade is executed from another program, do not run:
-#   COUNTERFLOW_UPGRADE_TARGET=vault COUNTERFLOW_UPGRADE_BUFFER="$vault_buffer" node --test tests/connected/governance.test.mjs

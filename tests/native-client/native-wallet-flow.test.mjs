@@ -6,6 +6,7 @@ import { REVIEWED_PUBLIC_DEPLOYMENTS, createNativeWalletClient, verifyNativeDepl
 import { createLocalNativeRpc } from '../../packages/solana/local-rpc.ts';
 import { WalletController } from '../../packages/solana/wallet-controller.ts';
 import { VAULT_PROGRAM, HOOK_PROGRAM } from '../../packages/solana/native-market.ts';
+import { programDataPin } from '../../packages/solana/program-pin.ts';
 import { compileNativeTransaction, signNativeLocalTransaction } from '../../packages/solana/native-transaction.ts';
 import { createBrowserNativeReceiptStore } from '../../packages/solana/native-receipt-store.ts';
 
@@ -216,7 +217,7 @@ test('deployment, endpoint, size and receipt persistence gates fail before submi
   const devnet = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
   await assert.rejects(f.client.sendNativeInstructions([f.instruction], { ...f.config, genesis: devnet, endpoint: 'https://api.devnet.solana.com/' }), /exact reviewed program pins/);
   const pinned = { ...f.config, genesis: devnet, endpoint: 'https://api.devnet.solana.com/', programs: REVIEWED_PUBLIC_DEPLOYMENTS[devnet] };
-  const tampered = pinned.programs.map((p, i) => i ? p : { ...p, programData: { ...p.programData, dataSha256: '0'.repeat(64) } });
+  const tampered = pinned.programs.map((p, i) => i ? p : { ...p, programData: { ...p.programData, codeSha256: '0'.repeat(64) } });
   await assert.rejects(f.client.sendNativeInstructions([f.instruction], { ...pinned, programs: tampered }), /exact reviewed program pins/);
   assert.throws(() => createLocalNativeRpc('https://api.devnet.solana.com/', '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'), /reviewed public endpoint/);
   assert.throws(() => createLocalNativeRpc('https://devnet.example.com/', devnet), /reviewed public endpoint/);
@@ -276,19 +277,35 @@ test('expiry, code replacement and disconnect while approving stop the exact sig
   }
 });
 
-test('upgradeable deployment gate pins the executable pointer and full program-data account', async t => {
+test('upgradeable deployment gate pins the executable pointer, the upgrade authority and the code', async t => {
   const f = await fixture(t);
   const upgradeableLoader = 'BPFLoaderUpgradeab1e11111111111111111111111';
-  const codeAddress = (await generateKeyPairSigner()).address;
+  const codeAddress = (await generateKeyPairSigner()).address, authority = (await generateKeyPairSigner()).address;
   const pointer = new Uint8Array([2, 0, 0, 0, ...getAddressEncoder().encode(codeAddress)]);
-  const code = new Uint8Array([3, 0, 0, 0, ...new Uint8Array(41), 11, 22, 33]);
+  // state 3 | slot 7 | Some(authority) | ELF | padding
+  const code = new Uint8Array([3, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 1, ...getAddressEncoder().encode(authority), 11, 22, 33, 0, 0]);
+  const set = bytes => f.state.accounts.set(codeAddress, { owner: upgradeableLoader, executable: false, lamports: 1, rentEpoch: 0, data: [Buffer.from(bytes).toString('base64'), 'base64'] });
   f.state.accounts.set(VAULT_PROGRAM, { owner: upgradeableLoader, executable: true, lamports: 1, rentEpoch: 0, data: [Buffer.from(pointer).toString('base64'), 'base64'] });
-  f.state.accounts.set(codeAddress, { owner: upgradeableLoader, executable: false, lamports: 1, rentEpoch: 0, data: [Buffer.from(code).toString('base64'), 'base64'] });
-  const config = { ...f.config, programs: [{ address: VAULT_PROGRAM, loader: upgradeableLoader, dataSha256: await hash(pointer), programData: { address: codeAddress, dataSha256: await hash(code) } }, f.config.programs[1]] };
+  set(code);
+  const pin = await programDataPin(code);
+  assert.equal(pin.authority, authority);
+  const config = { ...f.config, programs: [{ address: VAULT_PROGRAM, loader: upgradeableLoader, dataSha256: await hash(pointer), programData: { address: codeAddress, ...pin } }, f.config.programs[1]] };
   assert.equal(await (await verifyNativeDeployment(config)).blockHeight(), 2n);
-  const changed = Uint8Array.from(code); changed[8] = 1;
-  f.state.accounts.set(codeAddress, { ...f.state.accounts.get(codeAddress), data: [Buffer.from(changed).toString('base64'), 'base64'] });
-  await assert.rejects(verifyNativeDeployment(config), /code or upgrade authority changed/);
+  // Anyone can extend a program: a new deployment slot and more zero padding. The pin still holds.
+  const extended = new Uint8Array(code.length + 10_240); extended.set(code); extended[4] = 99;
+  set(extended);
+  assert.equal(await (await verifyNativeDeployment(config)).blockHeight(), 2n);
+  // Changed code, a changed authority and a removed authority are all refused.
+  const changedCode = Uint8Array.from(code); changedCode[46] = 23;
+  const changedAuthority = Uint8Array.from(code); changedAuthority[20] ^= 1;
+  const noAuthority = Uint8Array.from(code); noAuthority[12] = 0;
+  const appended = new Uint8Array([...code, 5]);
+  for (const bytes of [changedCode, changedAuthority, noAuthority, appended, code.slice(0, 44)]) {
+    set(bytes);
+    await assert.rejects(verifyNativeDeployment(config), /code or upgrade authority changed/);
+  }
+  set(code);
+  await assert.rejects(verifyNativeDeployment({ ...config, programs: [{ ...config.programs[0], programData: { ...config.programs[0].programData, authority: null } }, config.programs[1]] }), /code or upgrade authority changed/);
   await assert.rejects(verifyNativeDeployment({ ...config, programs: [config.programs[0]] }), /both the native vault and transfer-hook/);
   assert.equal(f.state.signRequests, 0); assert.equal(f.state.sent, 0);
 });

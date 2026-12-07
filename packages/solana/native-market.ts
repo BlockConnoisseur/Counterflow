@@ -169,6 +169,12 @@ export async function buildNativeTransfer(
     source: Address;
     destination: Address;
     amount: bigint;
+    /**
+     * Required when the destination belongs to someone else: that owner's profile account. The vault
+     * refuses to send tokens to an owner without an active profile (error 136), because a wallet that
+     * never enrolled has no post-quantum protection.
+     */
+    recipientProfile?: Address;
   },
 ) {
   const permit = await derive(VAULT_PROGRAM, 'transfer-permit', transfer.source, transfer.destination);
@@ -181,6 +187,7 @@ export async function buildNativeTransfer(
   const accounts = [
     signer(a.owner), rw(a.profile), rw(transfer.source), ro(a.baseMint), rw(transfer.destination),
     rw(permit), ro(a.extra), ro(a.policy), ro(HOOK_PROGRAM), ro(VAULT_PROGRAM), ro(TOKEN_2022_PROGRAM), ro(SYSTEM_PROGRAM),
+    ...(transfer.recipientProfile ? [ro(transfer.recipientProfile)] : []),
   ];
   const terms = join(integerBytes(transfer.amount, 8), integerBytes(transfer.nonce, 8), integerBytes(transfer.expirySlot, 8));
   return { intent, instruction(proof: Uint8Array) {

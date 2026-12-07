@@ -3,6 +3,7 @@ import type { SolanaTransactionVersion } from '@solana/wallet-standard-features'
 import { createLocalNativeRpc } from './local-rpc.ts';
 import { chainForGenesis, compileNativeTransaction, signNativeLocalTransaction, supportsNativeWalletVersion } from './native-transaction.ts';
 import { HOOK_PROGRAM, VAULT_PROGRAM } from './native-market.ts';
+import { programDataPin } from './program-pin.ts';
 import type { WalletController } from './wallet-controller.ts';
 import { preferNativeReceipt, retainNativeReceiptHistory } from './native-receipt-store.ts';
 
@@ -18,8 +19,11 @@ export interface NativeProgramIdentity {
   loader: Address;
   /** SHA-256 of the expected executable account bytes. */
   dataSha256: string;
-  /** Required for upgradeable programs: pins the code account, including slot and authority. */
-  programData?: { address: Address; dataSha256: string };
+  /**
+   * Required for upgradeable programs: the program-data account, its upgrade authority (null when
+   * the program is immutable) and the SHA-256 of its code. See `programDataPin` for what is hashed.
+   */
+  programData?: { address: Address; authority: Address | null; codeSha256: string };
 }
 export interface NativeLocalConfiguration {
   endpoint: string;
@@ -54,21 +58,23 @@ export interface NativeReceiptStore { load(): NativeReceipt[]; save(receipts: re
 
 /**
  * Reviewed public deployments. A public genesis is accepted only with exactly these pins:
- * program accounts, program-data accounts (code, deployment slot and upgrade authority).
+ * program accounts, and for each program-data account its upgrade authority and code hash.
  * Devnet only (deploy/devnet/programs.json). Mainnet and testnet have no reviewed deployment.
  */
 const UPGRADEABLE = 'BPFLoaderUpgradeab1e11111111111111111111111';
+/** Devnet: the vault's governance PDA holds both upgrade authorities. */
+const GOVERNANCE = address('D1mvtiJj5pGnj1wiZTxf28KAaaKj4gz8LikQSAhSjSck');
 export const REVIEWED_PUBLIC_DEPLOYMENTS: Readonly<Record<string, readonly NativeProgramIdentity[]>> = {
   EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG: [
     { address: address('9PrJMajbAuiGUroFEKLp1v7XFWkyt1dTHTqDznSArcgY'), loader: address(UPGRADEABLE),
       dataSha256: '736a549ed1c9c893b85afb5ffe5d57e26675832c59ff2ebb1b67a0ae2737f83e',
-      programData: { address: address('5P6HsHMzy1sLWaehWGrAW56S58p5ZAcKBsgSLxrddAH5'), dataSha256: '1da686160c9c98b84b349d439eff9c26f511ab5dc5b953af562752dd73ce95f4' } },
+      programData: { address: address('5P6HsHMzy1sLWaehWGrAW56S58p5ZAcKBsgSLxrddAH5'), authority: GOVERNANCE, codeSha256: 'a9e9e97bf77c13eaef22fd37c4f8d81b93b1efdbb25a20dcd90488cea3b88bc9' } },
     { address: address('F3uyD8NsH8XQeHb6pgWZBMKHWLDjU761juWQuSZ7tQju'), loader: address(UPGRADEABLE),
       dataSha256: '33229c9a06740d6b6dea111dcd261bb8caade70be7cc4f87553bbb3e1fc408a9',
-      programData: { address: address('Ai2EwgtAogbuo8fKPzbFx7zCgxhYLfswiWiBdu1S4LWi'), dataSha256: '8285baf7c540be83a3580f5492787349e8cff2d2536beabbf08f6ae4290885a4' } },
+      programData: { address: address('Ai2EwgtAogbuo8fKPzbFx7zCgxhYLfswiWiBdu1S4LWi'), authority: GOVERNANCE, codeSha256: 'b4c3487ef1a39df788ac3ac8cb5afc0dbfad563542cb37ac571370ab7a49bf20' } },
   ],
 };
-const pinKey = (p: NativeProgramIdentity) => [p.address, p.loader, p.dataSha256.toLowerCase(), p.programData?.address ?? '', p.programData?.dataSha256.toLowerCase() ?? ''].join('|');
+const pinKey = (p: NativeProgramIdentity) => [p.address, p.loader, p.dataSha256.toLowerCase(), p.programData?.address ?? '', p.programData?.authority ?? '', p.programData?.codeSha256.toLowerCase() ?? ''].join('|');
 
 export function validateNativeConfiguration(configuration: NativeLocalConfiguration) {
   // The RPC constructor accepts only loopback or a reviewed public endpoint for this genesis.
@@ -83,11 +89,11 @@ export function validateNativeConfiguration(configuration: NativeLocalConfigurat
   const unique = new Set<string>();
   for (const identity of configuration.programs) {
     if (!( [VAULT_PROGRAM, HOOK_PROGRAM] as readonly Address[]).includes(identity.address) || unique.has(identity.address) ||
-      !/^[a-f0-9]{64}$/i.test(identity.dataSha256) || (identity.programData && !/^[a-f0-9]{64}$/i.test(identity.programData.dataSha256))) {
+      !/^[a-f0-9]{64}$/i.test(identity.dataSha256) || (identity.programData && !/^[a-f0-9]{64}$/i.test(identity.programData.codeSha256 ?? ''))) {
       throw new Error('Invalid or duplicate Counterflow program identity.');
     }
     address(identity.loader);
-    if (identity.programData) address(identity.programData.address);
+    if (identity.programData) { address(identity.programData.address); if (identity.programData.authority !== null) address(identity.programData.authority); }
     if (identity.loader === UPGRADEABLE_LOADER && !identity.programData) throw new Error('Pin the upgradeable program-data account and code hash.');
     unique.add(identity.address);
   }
@@ -114,7 +120,9 @@ async function verifyPrograms(configuration: NativeLocalConfiguration, rpc: Retu
         ? getAddressDecoder().decode(actual.data.slice(4)) : null;
       if (pointer !== expected.programData!.address) throw new Error('Upgradeable program-data address does not match the deployment.');
       const code = await rpc.account(expected.programData!.address, actual.slot, signal);
-      if (!code || code.executable || code.programAddress !== expected.loader || await hash(code.data) !== expected.programData!.dataSha256.toLowerCase()) {
+      // Authority and code only: the deployment slot and zero padding change when anyone extends the program.
+      const pin = code && !code.executable && code.programAddress === expected.loader ? await programDataPin(code.data) : null;
+      if (!pin || pin.authority !== expected.programData!.authority || pin.codeSha256 !== expected.programData!.codeSha256.toLowerCase()) {
         throw new Error('Local program code or upgrade authority changed. Verify the deployment before signing.');
       }
     }

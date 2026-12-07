@@ -8,7 +8,7 @@ import test from 'node:test';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { createKeyPairSignerFromBytes, generateKeyPairSigner, getBase64EncodedWireTransaction, getAddressDecoder, getCompiledTransactionMessageDecoder, signTransaction } from '@solana/kit';
 import { HOOK_PROGRAM, VAULT_PROGRAM, activateProfile, decodeActiveProfile, enrollProfile, enrollmentMessage, prepareProfile, deriveNativeMarketAccounts } from '../../packages/solana/native-market.ts';
-import { UpgradeAction, approveUpgrade, cancelUpgrade, extendProgramData, upgradeShortfall, decodeUpgradeProposal, executeUpgrade, governedBufferHash, programDataAddress, proposeUpgrade, upgradeAuthority, upgradeProposalAddress, upgradeSigningBytes } from '../../packages/solana/native-governance.ts';
+import { keepProgramWritable, UpgradeAction, approveUpgrade, cancelUpgrade, extendProgramData, upgradeShortfall, decodeUpgradeProposal, executeUpgrade, governedBufferHash, programDataAddress, proposeUpgrade, upgradeAuthority, upgradeProposalAddress, upgradeSigningBytes } from '../../packages/solana/native-governance.ts';
 import { compileNativeV1 } from '../../packages/solana/native-transaction.ts';
 import { createLocalNativeRpc } from '../../packages/solana/local-rpc.ts';
 
@@ -17,6 +17,10 @@ const endpoint = process.env.COUNTERFLOW_RPC;
 const governorPaths = (process.env.COUNTERFLOW_GOVERNOR_KEYPAIRS ?? process.env.COUNTERFLOW_GOVERNOR_KEYPAIR ?? '').split(',').filter(Boolean);
 const threshold = Number(process.env.COUNTERFLOW_UPGRADE_THRESHOLD ?? 1);
 const buffer = process.env.COUNTERFLOW_UPGRADE_BUFFER;
+// Optional second governed buffer: proposed, then vetoed, to show the buffer rent comes back.
+const cancelBuffer = process.env.COUNTERFLOW_CANCEL_BUFFER;
+const target = process.env.COUNTERFLOW_UPGRADE_TARGET === 'vault' ? VAULT_PROGRAM : HOOK_PROGRAM;
+const tag = instruction => new TextDecoder().decode(instruction.data?.slice(0, 8));
 const evidencePath = process.env.COUNTERFLOW_GOVERNANCE_EVIDENCE ?? 'target/connected/governance.json';
 // Public clusters: a funder pays instead of the faucet, and the governor's ML-DSA seed and deployment id
 // persist (COUNTERFLOW_IDENTITY_STATE) so its profile is never stranded by a failed run.
@@ -56,7 +60,13 @@ test('program upgrades need M-of-N governor ML-DSA approvals, wait the timelock,
   }
   const slot = async () => BigInt(await raw('getSlot', [{ commitment: 'confirmed' }]));
   const account = async address => { const value = await rpc.account(address); assert.ok(value, `${address} missing`); return value; };
-  const sign = async (payer, instructions) => signTransaction([payer.keyPair], compileNativeV1(payer.address, instructions, await rpc.lifetime()));
+  // The vault executes its own upgrade: the loader needs the vault program account writable, which
+  // the transaction builder refuses for an invoked program and the runtime allows.
+  const sign = async (payer, instructions) => {
+    const compiled = compileNativeV1(payer.address, instructions, await rpc.lifetime());
+    const selfUpgrade = target === VAULT_PROGRAM && instructions.some(i => i.programAddress === VAULT_PROGRAM && tag(i) === 'CFUPGX01');
+    return signTransaction([payer.keyPair], selfUpgrade ? keepProgramWritable(compiled, VAULT_PROGRAM) : compiled);
+  };
   async function stage(name, payer, instructions) {
     const signed = await sign(payer, instructions);
     assert.equal(getCompiledTransactionMessageDecoder().decode(signed.messageBytes).version, 1);
@@ -122,7 +132,7 @@ test('program upgrades need M-of-N governor ML-DSA approvals, wait the timelock,
   }
   const credential = members[0].credential, profile = members[0].profile;
 
-  const target = process.env.COUNTERFLOW_UPGRADE_TARGET === 'vault' ? VAULT_PROGRAM : HOOK_PROGRAM, programData = await programDataAddress(target);
+  const programData = await programDataAddress(target);
   const before = Buffer.from((await account(programData)).data);
   assert.equal(getAddressDecoder().decode(before.subarray(13, 45)), await upgradeAuthority(), 'the target upgrade authority is the governance PDA');
   const deployedSlot = before.readBigUInt64LE(4);
@@ -180,6 +190,30 @@ test('program upgrades need M-of-N governor ML-DSA approvals, wait the timelock,
   await stage('finalize proposal cancelled (ML-DSA veto)', vetoer.signer, [await cancelUpgrade(vetoer.signer.address, target, target, ml_dsa44.sign(cancel, vetoer.credential.secretKey))]);
   assert.equal(await rpc.account(await upgradeProposalAddress(target, target)), null, 'the cancelled proposal is closed');
 
+  // Vetoing an upgrade proposal closes its buffer; the buffer rent returns to the proposer.
+  if (cancelBuffer) {
+    const second = members[1 % members.length], digest = await governedBufferHash(await account(cancelBuffer));
+    const lamports = async address => BigInt((await raw('getBalance', [address, { commitment: 'confirmed' }])).value);
+    const bufferRent = await lamports(cancelBuffer);
+    await stage('second upgrade proposal (ML-DSA)', second.signer, [await proposeUpgrade(second.signer.address, UpgradeAction.Upgrade, target, cancelBuffer,
+      ml_dsa44.sign(await intentFor(UpgradeAction.Upgrade, cancelBuffer, digest, second), second.credential.secretKey))]);
+    const veto = async key => ml_dsa44.sign(await intentFor(UpgradeAction.Cancel, cancelBuffer, digest, vetoer), key);
+    await rejected('an upgrade veto that names another account as the proposer', vetoer.signer,
+      [await cancelUpgrade(vetoer.signer.address, target, cancelBuffer, await veto(vetoer.credential.secretKey), outsider.address)]);
+    await rejected('an upgrade veto that tries to close the live proposal buffer instead', vetoer.signer,
+      [{ ...await cancelUpgrade(vetoer.signer.address, target, cancelBuffer, await veto(vetoer.credential.secretKey), second.signer.address),
+        accounts: (await cancelUpgrade(vetoer.signer.address, target, cancelBuffer, await veto(vetoer.credential.secretKey), second.signer.address)).accounts.map(a => a.address === cancelBuffer ? { ...a, address: buffer } : a) }]);
+    const proposerBefore = await lamports(second.signer.address);
+    await stage('upgrade proposal vetoed, buffer closed (ML-DSA)', vetoer.signer,
+      [await cancelUpgrade(vetoer.signer.address, target, cancelBuffer, await veto(vetoer.credential.secretKey), second.signer.address)]);
+    assert.equal(await rpc.account(cancelBuffer), null, 'the vetoed buffer is closed');
+    assert.equal(await rpc.account(await upgradeProposalAddress(target, cancelBuffer)), null, 'the vetoed proposal is closed');
+    const returned = await lamports(second.signer.address) - proposerBefore;
+    assert.ok(vetoer === second ? returned > 0n : returned === bufferRent, 'the buffer rent went back to the proposer');
+    assert.ok(await rpc.account(buffer), 'the other proposal and its buffer are untouched');
+    note('vetoed upgrade returned its buffer rent', { bufferRent });
+  }
+
   await rejected('upgrade execution before the timelock', outsider, [await executeUpgrade(outsider.address, governor.address, target, buffer)], 130);
   note('upgrade proposal recorded', { dueSlot: proposal.dueSlot, bufferHash: hex(hash) });
   while ((await slot()) < proposal.dueSlot) await sleep(1000);
@@ -205,6 +239,13 @@ test('program upgrades need M-of-N governor ML-DSA approvals, wait the timelock,
   assert.equal(getAddressDecoder().decode(after.subarray(13, 45)), await upgradeAuthority(), 'authority stays with governance');
   assert.equal(await rpc.account(buffer), null, 'the loader consumed the approved buffer');
   assert.equal(await rpc.account(await upgradeProposalAddress(target, buffer)), null, 'the executed proposal is closed');
-  note('governed upgrade executed', { target, deployedSlot, upgradedSlot: after.readBigUInt64LE(4) });
+  note('governed upgrade executed', { target, selfUpgrade: target === VAULT_PROGRAM, deployedSlot, upgradedSlot: after.readBigUInt64LE(4) });
+  // The upgraded program still runs: a governed call into it is answered by its own rules.
+  if (target === VAULT_PROGRAM) {
+    while ((await slot()) <= after.readBigUInt64LE(4)) await sleep(400);
+    const later = await intentFor(UpgradeAction.Finalize, target, new Uint8Array(32));
+    await rejected('a forged proposal after the vault upgraded itself', governor,
+      [await proposeUpgrade(governor.address, UpgradeAction.Finalize, target, target, ml_dsa44.sign(later, ml_dsa44.keygen().secretKey))], 6);
+  }
   writeFileSync(evidencePath, JSON.stringify(evidence, (_, v) => typeof v === 'bigint' ? v.toString() : v, 2));
 });

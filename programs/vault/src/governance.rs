@@ -5,8 +5,9 @@
 //! - has waited out a compile-time timelock counted from the approval that met the threshold,
 //!   so users can see it and leave first.
 //!
-//! Any single governor can cancel a pending proposal (a veto). Execution is permissionless once
-//! due, and it upgrades only to the exact buffer bytes approved. A proposal lapses
+//! Any single governor can cancel a pending proposal (a veto); that closes the proposal's buffer and
+//! returns its rent to the proposer. Execution is permissionless once due, and it upgrades only to
+//! the exact buffer bytes approved. The PDA never closes a program. A proposal lapses
 //! `LIFETIME_SLOTS` after it was opened, so old approvals cannot be completed much later.
 //!
 //! Growing a program: the loader (Agave 4.x) has no extend instruction a program may call, and it
@@ -119,6 +120,8 @@ const LAPSED: u32 = 135;
 /// Loader v3 instruction indices (bincode u32) and the buffer header (state 1, Some(authority)).
 const LOADER_UPGRADE: u32 = 3;
 const LOADER_SET_AUTHORITY: u32 = 4;
+/// Used only on a cancelled proposal's buffer, with three accounts; closing a program needs four.
+const LOADER_CLOSE: u32 = 5;
 const BUFFER_HEADER: usize = 37;
 const PROGRAM_DATA_HEADER: usize = 45;
 
@@ -266,13 +269,30 @@ pub(super) fn approve(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResul
     Ok(())
 }
 
-/// Any one governor may cancel (veto) a pending proposal; its rent goes to that governor.
-/// Accounts: [governor (signer, w), governor profile (w), proposal (w)]. Args: ML-DSA proof.
+/// Any one governor may cancel (veto) a pending proposal; the proposal rent goes to that governor.
+/// Accounts: [governor (signer, w), governor profile (w), proposal (w)], and for an upgrade proposal
+/// also [proposer (w), buffer (w), authority PDA, loader]. Args: ML-DSA proof.
+/// Cancelling an upgrade closes its buffer, which only the governance PDA can do, and returns the
+/// buffer rent to the governor that opened the proposal.
 pub(super) fn cancel(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResult {
-    let [governor, profile, proposal] = accounts else { return Err(ProgramError::NotEnoughAccountKeys); };
+    let [governor, profile, proposal, rest @ ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys); };
     if args.len() != SIGNATURE_BYTES { return Err(ProgramError::InvalidInstructionData); }
     let value = load(proposal)?;
     authorize(governor, profile, UpgradeAction::Cancel, &value.target, &value.buffer, value.hash, args)?;
+    if value.action == UpgradeAction::Upgrade as u8 {
+        let [proposer, buffer, authority_info, loader] = rest else { return Err(ProgramError::NotEnoughAccountKeys); };
+        let (pda, bump) = authority();
+        if proposer.key != &GOVERNORS[value.proposer] || buffer.key != &value.buffer || authority_info.key != &pda || loader.key != &LOADER {
+            return Err(ProgramError::InvalidArgument);
+        }
+        // Still a loader buffer under the governance PDA: this can never name a program or its data.
+        buffer_hash(buffer)?;
+        invoke_signed(&Instruction { program_id: LOADER, data: LOADER_CLOSE.to_le_bytes().to_vec(), accounts: vec![
+            AccountMeta::new(*buffer.key, false), AccountMeta::new(*proposer.key, false), AccountMeta::new_readonly(pda, true),
+        ] }, &[buffer.clone(), proposer.clone(), authority_info.clone(), loader.clone()], &[&[AUTHORITY_SEED, &[bump]]])?;
+    } else if !rest.is_empty() {
+        return Err(ProgramError::InvalidArgument);
+    }
     super::credential::close(proposal, governor)?;
     sol_log_data(&[b"CF_UPGRADE_CANCELLED", value.target.as_ref(), value.buffer.as_ref()]);
     Ok(())

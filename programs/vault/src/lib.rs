@@ -42,6 +42,8 @@ const ACTIVE_OFFSET: usize = 81;
 const EPOCH_RANGE: std::ops::Range<usize> = 82..86;
 const RECOVERY_ENABLED_OFFSET: usize = 86;
 const MAX_INTENT_WINDOW_SLOTS: u64 = 150;
+/// A transfer to an owner with no active profile (see `check_recipient`).
+const UNPROTECTED_RECIPIENT: u32 = 136;
 
 #[cfg(not(feature = "no-entrypoint"))]
 solana_program::entrypoint!(process_instruction);
@@ -367,6 +369,7 @@ fn transfer(program: &Pubkey, accounts: &[AccountInfo<'_>], args: &[u8]) -> Prog
         vault,
         token,
         system,
+        recipient @ ..,
     ] = accounts
     else {
         return Err(ProgramError::NotEnoughAccountKeys);
@@ -377,7 +380,8 @@ fn transfer(program: &Pubkey, accounts: &[AccountInfo<'_>], args: &[u8]) -> Prog
     let profile_bump = check_profile(owner, profile)?;
     let mint_state = checked_hook_mint(mint)?;
     let source_state = checked_hook_account(source, mint.key)?;
-    checked_hook_account(destination, mint.key)?;
+    let destination_state = checked_hook_account(destination, mint.key)?;
+    check_recipient(&destination_state.owner, owner.key, profile.key, recipient)?;
     let authority = if source_state.owner == *owner.key {
         owner
     } else if source_state.owner == *profile.key {
@@ -433,6 +437,33 @@ fn transfer(program: &Pubkey, accounts: &[AccountInfo<'_>], args: &[u8]) -> Prog
     }
     .execute(amount, mint_state.decimals, expiry, &[&profile_seeds])?;
     commit_nonce(profile, next_nonce)
+}
+
+/// Tokens may only move to an owner that already has post-quantum protection: the sender's own
+/// wallet or custody, or a wallet (or its custody) whose profile is active. A wallet with no active
+/// profile could be enrolled later by whoever holds its Ed25519 key, so nothing is sent to one.
+/// For another owner, the caller passes that owner's profile account after the fixed accounts.
+fn check_recipient(holder: &Pubkey, owner: &Pubkey, profile: &Pubkey, recipient: &[AccountInfo<'_>]) -> ProgramResult {
+    if holder == owner || holder == profile {
+        return Ok(());
+    }
+    let [recipient_profile] = recipient else {
+        return Err(ProgramError::Custom(UNPROTECTED_RECIPIENT));
+    };
+    if recipient_profile.owner != &VAULT_ID {
+        return Err(ProgramError::Custom(UNPROTECTED_RECIPIENT));
+    }
+    let state = recipient_profile.try_borrow_data()?;
+    if state.len() != ACTIVE_PROFILE_LEN {
+        return Err(ProgramError::Custom(UNPROTECTED_RECIPIENT));
+    }
+    let wallet: [u8; 32] = state[8..40].try_into().map_err(|_| ProgramError::InvalidAccountData)?;
+    check_active_profile(&state, &wallet).map_err(|_| ProgramError::Custom(UNPROTECTED_RECIPIENT))?;
+    let expected = Pubkey::find_program_address(&[PROFILE_SEED, &wallet], &VAULT_ID).0;
+    if recipient_profile.key != &expected || (holder.as_array() != &wallet && holder != &expected) {
+        return Err(ProgramError::Custom(UNPROTECTED_RECIPIENT));
+    }
+    Ok(())
 }
 
 struct HookedTransfer<'a, 'info> {

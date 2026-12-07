@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { address, getAddressDecoder } from '@solana/kit';
 import { validateNativeConfiguration } from '../solana/native-client.ts';
+import { programDataPin } from '../solana/program-pin.ts';
 import { VAULT_PROGRAM as VAULT, TOKEN_2022_PROGRAM as TOKEN_2022 } from '../solana/native-market.ts';
 
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
@@ -96,8 +97,10 @@ export function createFinalizedRpc(configuration, fetcher = fetch) {
         if (expected.loader === 'BPFLoaderUpgradeab1e11111111111111111111111') {
           if (actual.bytes.length !== 36 || actual.bytes.readUInt32LE(0) !== 2 || getAddressDecoder().decode(actual.bytes.subarray(4)) !== expected.programData.address) throw new Error('Upgradeable program pointer conflicts with configuration.');
           const code = await account(expected.programData.address);
-          if (code.executable || code.owner !== expected.loader || code.bytes.length < 13 || code.bytes.readUInt32LE(0) !== 3 ||
-              code.bytes.readBigUInt64LE(4) > BigInt(config.anchor.slot) || digest(code.bytes) !== expected.programData.dataSha256.toLowerCase()) throw new Error('Program code, authority or deployment slot conflicts with the archive boundary.');
+          // The pin is the upgrade authority and the code. The deployment slot is not compared:
+          // anyone can extend a program, which moves the slot and adds padding but changes neither.
+          const pin = code.executable || code.owner !== expected.loader ? null : await programDataPin(code.bytes);
+          if (!pin || pin.authority !== expected.programData.authority || pin.codeSha256 !== expected.programData.codeSha256.toLowerCase()) throw new Error('Program code or upgrade authority conflicts with configuration.');
         }
       }
     },

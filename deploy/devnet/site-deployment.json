@@ -11,7 +11,8 @@
         "dataSha256": "736a549ed1c9c893b85afb5ffe5d57e26675832c59ff2ebb1b67a0ae2737f83e",
         "programData": {
           "address": "5P6HsHMzy1sLWaehWGrAW56S58p5ZAcKBsgSLxrddAH5",
-          "dataSha256": "1da686160c9c98b84b349d439eff9c26f511ab5dc5b953af562752dd73ce95f4"
+          "authority": "D1mvtiJj5pGnj1wiZTxf28KAaaKj4gz8LikQSAhSjSck",
+          "codeSha256": "a9e9e97bf77c13eaef22fd37c4f8d81b93b1efdbb25a20dcd90488cea3b88bc9"
         }
       },
       {
@@ -20,7 +21,8 @@
         "dataSha256": "33229c9a06740d6b6dea111dcd261bb8caade70be7cc4f87553bbb3e1fc408a9",
         "programData": {
           "address": "Ai2EwgtAogbuo8fKPzbFx7zCgxhYLfswiWiBdu1S4LWi",
-          "dataSha256": "8285baf7c540be83a3580f5492787349e8cff2d2536beabbf08f6ae4290885a4"
+          "authority": "D1mvtiJj5pGnj1wiZTxf28KAaaKj4gz8LikQSAhSjSck",
+          "codeSha256": "b4c3487ef1a39df788ac3ac8cb5afc0dbfad563542cb37ac571370ab7a49bf20"
         }
       }
     ],

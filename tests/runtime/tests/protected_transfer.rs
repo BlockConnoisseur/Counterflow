@@ -620,6 +620,39 @@ fn protected_transfer_uses_the_real_hook_and_rejects_wallet_only_altered_and_rep
         u64::from_le_bytes(value(&accounts, f.profile).data[72..80].try_into().unwrap()),
         2
     );
+    // Tokens only move to an owner with an active profile. A wallet that never enrolled could be
+    // enrolled later by whoever holds its Ed25519 key, so a transfer to it is refused (136).
+    let friend = Fixture::new();
+    let friend_account = Pubkey::new_unique();
+    accounts.extend([
+        (friend.user, Account { lamports: 10_000_000_000, ..Account::default() }),
+        (friend.profile, Account::default()),
+        (friend_account, Account { lamports: mollusk.sysvars().rent.minimum_balance(token_account_len), data: vec![0; token_account_len], owner: TOKEN, ..Account::default() }),
+        (f.permit(f.recipient, friend_account), Account::default()),
+    ]);
+    init_hooked(&mollusk, &mut accounts, &friend_account, &f.mint, &friend.user);
+    let gift_context = f.context(Operation::Transfer, f.recipient, friend_account, 2);
+    let gift_proof: Signature<MlDsa44> = pq.sign(&gift_context.signing_bytes());
+    let gift = |recipient_profile: Option<Pubkey>| {
+        let mut instruction = f.transfer(gift_context, &gift_proof.encode(), signer(f.user));
+        instruction.accounts.extend(recipient_profile.map(ro));
+        instruction
+    };
+    for (case, recipient_profile) in [
+        ("no recipient profile", None),
+        ("a profile that was never enrolled", Some(friend.profile)),
+        ("the sender's own profile for another owner", Some(f.profile)),
+    ] {
+        let refused = mollusk.process_instruction(&gift(recipient_profile), &accounts).program_result;
+        assert!(format!("{refused:?}").contains("Custom(136)"), "{case}: {refused:?}");
+    }
+    enroll_fixture(&mollusk, &mut accounts, &friend);
+    let refused = mollusk.process_instruction(&gift(None), &accounts).program_result;
+    assert!(format!("{refused:?}").contains("Custom(136)"), "an enrolled recipient still has to be shown: {refused:?}");
+    checked(&mollusk, &gift(Some(friend.profile)), &mut accounts);
+    assert_eq!(balance(&accounts, f.recipient), 0);
+    assert_eq!(balance(&accounts, friend_account), AMOUNT);
+
     eprintln!(
         "local SVM compute units: initialize {}, preparation {:?}, activation {}, deposit {deposit_cu}, withdrawal {withdrawal_cu}",
         enrollment.compute[0],

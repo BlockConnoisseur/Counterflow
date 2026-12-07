@@ -1,4 +1,5 @@
-import { address, getAddressDecoder, getProgramDerivedAddress, type Address, type ReadonlyUint8Array } from '@solana/kit';
+import { address, getAddressDecoder, getCompiledTransactionMessageDecoder, getCompiledTransactionMessageEncoder, getProgramDerivedAddress,
+  type Address, type ReadonlyUint8Array, type Transaction } from '@solana/kit';
 import { HOOK_PROGRAM, SYSTEM_PROGRAM, VAULT_PROGRAM } from './native-market.ts';
 import { integerBytes, ix, join, publicKey, ro, rw, signer, utf8 } from './native-wire.ts';
 
@@ -9,6 +10,8 @@ import { integerBytes, ix, join, publicKey, ro, rw, signer, utf8 } from './nativ
  * anyone, and only to the exact buffer bytes that were approved. Any one governor can cancel.
  * A proposal lapses after its lifetime. Execution never grows the program: when the approved ELF
  * needs more room, send `extendProgramData` first and execute in a later slot.
+ * Cancelling an upgrade proposal closes its buffer and returns the buffer rent to the proposer.
+ * The vault upgrades itself: compile that execution with `keepProgramWritable`.
  */
 export const LOADER_V3 = address('BPFLoaderUpgradeab1e11111111111111111111111');
 export const RENT_SYSVAR = address('SysvarRent111111111111111111111111111111111');
@@ -62,17 +65,59 @@ export async function approveUpgrade(governor: Address, target: Address, buffer:
   return ix(VAULT_PROGRAM, 'CFUPGA01', [signer(governor), rw(await profileOf(governor)), rw(await upgradeProposalAddress(target, buffer)), ro(buffer)], proof);
 }
 
-export async function cancelUpgrade(governor: Address, target: Address, buffer: Address, proof: Uint8Array) {
+/**
+ * Cancels (vetoes) a proposal. For an upgrade proposal the vault also closes the approved buffer and
+ * sends its rent to `proposer`, the governor that opened the proposal. A finalize proposal has no
+ * buffer: pass the target as `buffer` and leave `proposer` out.
+ */
+export async function cancelUpgrade(governor: Address, target: Address, buffer: Address, proof: Uint8Array, proposer?: Address) {
   if (proof.length !== 2420) throw new Error('Governance requires the governor ML-DSA-44 signature.');
-  return ix(VAULT_PROGRAM, 'CFUPGC01', [signer(governor), rw(await profileOf(governor)), rw(await upgradeProposalAddress(target, buffer))], proof);
+  const accounts = [signer(governor), rw(await profileOf(governor)), rw(await upgradeProposalAddress(target, buffer))];
+  if (buffer !== target) {
+    if (!proposer) throw new Error('Cancelling an upgrade proposal returns the buffer rent to its proposer.');
+    accounts.push(rw(proposer), rw(buffer), ro(await upgradeAuthority()), ro(LOADER_V3));
+  }
+  return ix(VAULT_PROGRAM, 'CFUPGC01', accounts, proof);
 }
 
-/** `proposer` is the governor that opened the proposal; it receives the buffer and proposal rent. */
+/**
+ * `proposer` is the governor that opened the proposal; it receives the buffer and proposal rent.
+ * When the target is the vault itself, the vault program account is listed read-only here, because
+ * transaction builders refuse an address that is both invoked and writable. The runtime allows it
+ * when the upgradeable loader is in the transaction, so pass the compiled transaction through
+ * `keepProgramWritable` before signing.
+ */
 export async function executeUpgrade(executor: Address, proposer: Address, target: Address, buffer: Address) {
   checkTarget(target);
   return ix(VAULT_PROGRAM, 'CFUPGX01', [signer(executor), rw(proposer), rw(await upgradeProposalAddress(target, buffer)),
-    ro(await upgradeAuthority()), rw(await programDataAddress(target)), rw(target), rw(buffer),
+    ro(await upgradeAuthority()), rw(await programDataAddress(target)), target === VAULT_PROGRAM ? ro(target) : rw(target), rw(buffer),
     ro(RENT_SYSVAR), ro(CLOCK_SYSVAR), ro(SYSTEM_PROGRAM), ro(LOADER_V3)]);
+}
+
+/**
+ * Marks an invoked program as writable in a compiled, unsigned transaction. The loader's `Upgrade`
+ * needs the target program writable, and a vault upgrade is executed by the vault. Solana keeps an
+ * invoked program writable only when the upgradeable loader is among the transaction's accounts.
+ * Only the account order changes: the program moves from the read-only to the writable section.
+ */
+export function keepProgramWritable<T extends Transaction>(transaction: T, program: Address): T {
+  if (Object.values(transaction.signatures).some(Boolean)) throw new Error('Mark the program writable before signing.');
+  const message = getCompiledTransactionMessageDecoder().decode(transaction.messageBytes) as any;
+  const keys: Address[] = [...message.staticAccounts];
+  const from = keys.indexOf(program), to = keys.length - message.header.numReadonlyNonSignerAccounts;
+  if (message.addressTableLookups?.length) throw new Error('Address lookup tables are not supported here.');
+  if (!keys.includes(LOADER_V3)) throw new Error('The upgradeable loader must be in the transaction.');
+  if (from < to) throw new Error('The program is not a read-only account of this transaction.');
+  keys.splice(from, 1); keys.splice(to, 0, program);
+  const move = (index: number) => index === from ? to : index >= to && index < from ? index + 1 : index;
+  const header = { ...message.header, numReadonlyNonSignerAccounts: message.header.numReadonlyNonSignerAccounts - 1 };
+  const patched = message.version === 1
+    ? { ...message, header, staticAccounts: keys,
+        instructionHeaders: message.instructionHeaders.map((h: any) => ({ ...h, programAccountIndex: move(h.programAccountIndex) })),
+        instructionPayloads: message.instructionPayloads.map((p: any) => ({ ...p, instructionAccountIndices: p.instructionAccountIndices.map(move) })) }
+    : { ...message, header, staticAccounts: keys,
+        instructions: message.instructions.map((i: any) => ({ ...i, programAddressIndex: move(i.programAddressIndex), accountIndices: i.accountIndices?.map(move) })) };
+  return { ...transaction, messageBytes: getCompiledTransactionMessageEncoder().encode(patched) as T['messageBytes'] };
 }
 
 /**

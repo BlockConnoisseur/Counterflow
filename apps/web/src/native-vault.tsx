@@ -237,6 +237,7 @@ export function NativeVault() {
           </>}
           <MoveButton phase={phase} label={button.label} blocked={button.blocked} doneLabel={doneText} onPress={button.press} />
           {wallet && !canProtect && <p className="move-hint">This wallet can't sign protected transfers. Try another wallet.</p>}
+          {wallet && canProtect && asset?.id === 'base' && direction !== 'deposit' && <p className="move-hint">In your wallet, {asset.symbol} still can't be sent without your key, but it can be burned with the wallet key alone. In the vault it can't.</p>}
         </section>
         {wallet && <NativeOperationHistory labels={['Vault ', 'Protected native ']} onRefresh={refreshData} />}</div>
 
