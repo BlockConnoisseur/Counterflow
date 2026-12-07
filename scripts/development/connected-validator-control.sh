@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start, restart or stop the loopback solana-test-validator used by run-connected-validator.sh.
 #   start    launch on the existing ledger (a fresh ledger directory gets a new genesis), wait for health
-#   restart  graceful exit through the validator admin RPC, then start on the same ledger
+#   restart  stop (admin-RPC exit if an agave-validator client is on PATH, else SIGTERM; the log records which), then start on the same ledger
 #   stop     SIGTERM and wait
 # A SIGKILL'd single-node test validator was observed to serve account state older than its own
 # signature history after restart (CI runs 47726499745, 47727121403), so hard-kill is not used as a
