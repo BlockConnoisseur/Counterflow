@@ -1388,3 +1388,7 @@ dialog::backdrop { backdrop-filter: none; background: color-mix(in srgb,var(--ca
 @keyframes nebula-drift { from { transform: translate3d(-2%,-1%,0) scale(1.02); } to { transform: translate3d(2%,1.5%,0) scale(1.06); } }
 :root[data-theme='light'] .nebula-still { filter: invert(1) hue-rotate(180deg); opacity: .4; }
 @media (prefers-reduced-motion: reduce) { .nebula-still { animation: none; } }
+
+/* Standalone text links meet the 24px target minimum (WCAG 2.5.8) */
+.empty > .text-link,.ticket-links .text-link { display: inline-flex; align-items: center; min-height: 24px; }
+.external-row-link { display: inline-flex; align-items: center; min-height: 24px; }
