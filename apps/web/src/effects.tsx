@@ -85,7 +85,7 @@ float fbm(vec2 p) { float v = 0., a = .5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
   for (int i = 0; i < 5; i++) { v += a * n(p); p = m * p; a *= .5; } return v; }
 void main() {
   vec2 uv = gl_FragCoord.xy / r, p = (gl_FragCoord.xy - .5 * r) / r.y;
-  float T = t * .05;
+  float T = t * .13;
   vec2 q = vec2(fbm(p * 1.3 + vec2(0., T)), fbm(p * 1.3 + vec2(5.2, -T)));
   vec2 w = vec2(fbm(p * 1.5 + 3. * q + vec2(1.7, 9.2) + T * 1.4), fbm(p * 1.5 + 3. * q + vec2(8.3, 2.8) - T * 1.1));
   float f = fbm(p * 1.7 + 3. * w);
@@ -117,7 +117,7 @@ const nebulaPalette = {
 
 /** Space background: a flowing nebula (domain-warped noise), two parallax star layers that twinkle,
  *  and two light beams sweeping in opposite directions. Screen-blended over the supplied atmosphere.
- *  Rendered at reduced resolution, at most 30 fps; one still frame for reduced motion, hidden tabs and the motion toggle. */
+ *  Rendered at reduced resolution, at most 60 fps; one still frame for reduced motion, hidden tabs and the motion toggle. */
 export function NebulaField() {
   const ref = useRef<HTMLCanvasElement>(null);
   const [fallback, setFallback] = useState<boolean | 'still'>(false);
@@ -159,11 +159,9 @@ export function NebulaField() {
       };
       const render = (now: number) => { gl.uniform1f(u('t'), (now - start) / 1000); gl.drawArrays(gl.TRIANGLES, 0, 3); };
       const paused = () => media.matches || document.hidden || root.dataset.motion === 'paused';
-      // Scrolling and pressing get the GPU to themselves: the sky holds still until input settles.
-      let quietUntil = 0;
-      const hold = () => { quietUntil = performance.now() + 180; };
+      // Up to 60 fps: the sky keeps drifting through scrolls and clicks instead of stopping and restarting.
       const tick = (now: number) => {
-        if (now >= quietUntil && now - last >= 33) { last = now; render(now); }
+        if (now - last >= 15) { last = now; render(now); }
         frame = paused() ? 0 : requestAnimationFrame(tick);
       };
       const sync = () => { if (paused()) { cancelAnimationFrame(frame); frame = 0; render(performance.now()); } else if (!frame) frame = requestAnimationFrame(tick); };
@@ -172,9 +170,9 @@ export function NebulaField() {
       render(performance.now()); sync(); canvas.classList.add('is-ready');
       const observer = new MutationObserver(() => { palette(); render(performance.now()); sync(); });
       observer.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-motion'] });
-      addEventListener('resize', onResize); addEventListener('scroll', hold, { passive: true, capture: true }); addEventListener('wheel', hold, { passive: true }); addEventListener('pointerdown', hold, { passive: true }); addEventListener('touchmove', hold, { passive: true }); document.addEventListener('visibilitychange', sync); media.addEventListener('change', sync);
+      addEventListener('resize', onResize); document.addEventListener('visibilitychange', sync); media.addEventListener('change', sync);
       canvas.addEventListener('webglcontextlost', () => setFallback(true));
-      return () => { cancelAnimationFrame(frame); observer.disconnect(); removeEventListener('resize', onResize); removeEventListener('scroll', hold, { capture: true }); removeEventListener('wheel', hold); removeEventListener('pointerdown', hold); removeEventListener('touchmove', hold); document.removeEventListener('visibilitychange', sync); media.removeEventListener('change', sync); };
+      return () => { cancelAnimationFrame(frame); observer.disconnect(); removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', sync); media.removeEventListener('change', sync); };
     };
     const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
     const id = w.requestIdleCallback ? w.requestIdleCallback(() => { cleanup = setup(); }, { timeout: 2000 }) : window.setTimeout(() => { cleanup = setup(); }, 800);
