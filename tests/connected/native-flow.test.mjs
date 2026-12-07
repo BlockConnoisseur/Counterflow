@@ -10,7 +10,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import {
-  createKeyPairSignerFromBytes, createKeyPairSignerFromPrivateKeyBytes, generateKeyPairSigner, getAddressEncoder, getBase64EncodedWireTransaction,
+  createKeyPairSignerFromBytes, createKeyPairSignerFromPrivateKeyBytes, generateKeyPairSigner, getAddressDecoder, getAddressEncoder, getBase64EncodedWireTransaction,
   getCompiledTransactionMessageDecoder, getTransactionDecoder, getTransactionEncoder, signTransaction,
 } from '@solana/kit';
 import { getCreateAccountInstruction, getTransferSolInstruction } from '@solana-program/system';
@@ -30,6 +30,7 @@ import {
   deriveHolderClaim, deriveRewardEpoch, holderRewardLeaf, publishRewardEpoch, rewardEpochSigningBytes, rewardEpochTerms, rewardNode, verifyHolderProof,
 } from '../../packages/solana/native-rewards.ts';
 import { deriveNativeMarketAccounts } from '../../packages/solana/native-market.ts';
+import { UpgradeAction, decodeUpgradeProposal, executeUpgrade, governedBufferHash, programDataAddress, proposeUpgrade, upgradeAuthority, upgradeProposalAddress, upgradeSigningBytes } from '../../packages/solana/native-governance.ts';
 import { LOCAL_CHAIN, chainForGenesis, compileNativeV1, signNativeLocalTransaction } from '../../packages/solana/native-transaction.ts';
 import { createLocalNativeRpc } from '../../packages/solana/local-rpc.ts';
 
@@ -109,7 +110,12 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
     ? [createKeyPairSignerFromPrivateKeyBytes(seeds[0], true), createKeyPairSignerFromPrivateKeyBytes(seeds[1], true), generateKeyPairSigner()]
     : [generateKeyPairSigner(), generateKeyPairSigner(), generateKeyPairSigner()]);
   const funder = funderPath && await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(funderPath, 'utf8'))));
-  if (!funder) for (const who of [creator, holder, publisher, treasury]) {
+  // Governance runs when the harness supplies the compiled governor and a buffer owned by the governance PDA.
+  const governor = process.env.COUNTERFLOW_GOVERNOR_KEYPAIR && await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(process.env.COUNTERFLOW_GOVERNOR_KEYPAIR, 'utf8'))));
+  const upgradeBuffer = process.env.COUNTERFLOW_UPGRADE_BUFFER;
+  assert.equal(!governor, !upgradeBuffer, 'set COUNTERFLOW_GOVERNOR_KEYPAIR and COUNTERFLOW_UPGRADE_BUFFER together');
+  const participants = [creator, holder, publisher, treasury, ...(governor ? [governor] : [])];
+  if (!funder) for (const who of participants) {
     const signature = await raw('requestAirdrop', [who.address, 20_000_000_000, { commitment: 'confirmed' }]);
     for (let i = 0; i < 60 && !(await raw('getSignatureStatuses', [[signature]])).value[0]?.confirmationStatus; i++) await sleep(500);
   }
@@ -131,11 +137,11 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
     throw new Error(`Timed out waiting for ${signature}`);
   }
   if (funder) {
-    await stage('fund participants', funder, [creator, holder, publisher, treasury].map(who =>
+    await stage('fund participants', funder, participants.map(who =>
       getTransferSolInstruction({ source: funder, destination: who.address, amount: fundLamports })));
     // Return leftovers whether the run passes or fails. Drain to zero: a remainder below rent exemption is refused.
     t.after(async () => {
-      for (const who of [creator, holder, publisher, treasury]) {
+      for (const who of participants) {
         try {
           const left = BigInt((await raw('getBalance', [who.address, { commitment: 'confirmed' }])).value) - 5_000n;
           if (left > 0n) await stage('return leftover SOL', who, [getTransferSolInstruction({ source: who, destination: funder.address, amount: left })]);
@@ -144,7 +150,13 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
     });
   }
   async function landed(signature) {
-    return raw('getTransaction', [signature, { encoding: 'base64', maxSupportedTransactionVersion: 1, commitment: 'confirmed' }]);
+    // A load-balanced public RPC may confirm a status on one node before another serves the transaction.
+    for (let i = 0; i < 20; i++) {
+      const tx = await raw('getTransaction', [signature, { encoding: 'base64', maxSupportedTransactionVersion: 1, commitment: 'confirmed' }]);
+      if (tx) return tx;
+      await sleep(1500);
+    }
+    throw new Error(`Confirmed transaction ${signature} was not served by getTransaction`);
   }
   // Every stage goes through the production client path: v1 compile, exact-message wallet check,
   // genesis-pinned simulation, broadcast, then a confirmed receipt with logs, fee and CU.
@@ -472,6 +484,42 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   const alloc = allocateFees(s.fees);
   note('reconciled', { quoteVault: String(await tokenAmount(c.quoteVault)), ammQuote: String(s.ammQuote), quoteFees: String(s.fees),
     protocolQuote: String(alloc.protocol), protocolPaid: String(final.protocolPaid.quote), creatorPaid: String(final.creatorPaid.quote), holderPaid: String(final.holderPaid.quote) });
+
+  // Governance: the upgrade authority of a Counterflow program is the vault PDA, which signs only
+  // for a proposal approved by the governor's ML-DSA key and only after the timelock.
+  if (governor) {
+    const gov = { a: await deriveNativeMarketAccounts(governor.address, baseMint, quoteMint.address), credential: longLivedCredential('governor', governor.address) };
+    await enrollLongLived('governor', governor, gov.a, gov.credential);
+    const target = HOOK_PROGRAM, buffer = upgradeBuffer;
+    const programData = await programDataAddress(target);
+    const authorityBytes = Buffer.from((await account(programData)).data).subarray(13, 45);
+    assert.equal(getAddressDecoder().decode(authorityBytes), await upgradeAuthority(), 'hook upgrade authority is the governance PDA');
+    const deployedSlot = Buffer.from((await account(programData)).data).readBigUInt64LE(4);
+    const hash = await governedBufferHash(await account(buffer));
+    const govProfile = decodeActiveProfile(gov.a, await account(gov.a.profile));
+    const intent = await upgradeSigningBytes(governor.address, govProfile, UpgradeAction.Upgrade, target, buffer, hash);
+    await rejected('upgrade proposal with a forged ML-DSA proof (valid Ed25519)', governor,
+      [await proposeUpgrade(governor.address, UpgradeAction.Upgrade, target, buffer, ml_dsa44.sign(intent, ml_dsa44.keygen().secretKey))], 6);
+    await rejected('upgrade proposal by a non-governor signer', creator,
+      [await proposeUpgrade(creator.address, UpgradeAction.Upgrade, target, buffer, ml_dsa44.sign(intent, gov.credential.secretKey))]);
+    const otherTarget = await upgradeSigningBytes(governor.address, govProfile, UpgradeAction.Finalize, target, target, new Uint8Array(32));
+    await rejected('governor proof for one action reused for another', governor,
+      [await proposeUpgrade(governor.address, UpgradeAction.Upgrade, target, buffer, ml_dsa44.sign(otherTarget, gov.credential.secretKey))], 6);
+    await stage('governed upgrade proposal (ML-DSA)', governor, [await proposeUpgrade(governor.address, UpgradeAction.Upgrade, target, buffer, ml_dsa44.sign(intent, gov.credential.secretKey))]);
+    const proposal = decodeUpgradeProposal(await account(await upgradeProposalAddress(target, buffer)));
+    assert.deepEqual(proposal.bufferHash, hash);
+    assert.equal(decodeActiveProfile(gov.a, await account(gov.a.profile)).nonce, govProfile.nonce + 1n, 'governance consumes the profile nonce');
+    await rejected('upgrade execution before the timelock', holder, [await executeUpgrade(holder.address, governor.address, target, buffer)], 130);
+    note('upgrade proposal recorded', { dueSlot: String(proposal.dueSlot), bufferHash: hex(hash) });
+    while ((await slot()) < proposal.dueSlot) await sleep(1000);
+    // Permissionless: any account can execute a due proposal; only the approved bytes can land.
+    await stage('governed upgrade execution (permissionless)', holder, [await executeUpgrade(holder.address, governor.address, target, buffer)]);
+    const upgradedSlot = Buffer.from((await account(programData)).data).readBigUInt64LE(4);
+    assert.ok(upgradedSlot > deployedSlot, 'program data records the new deployment slot');
+    assert.equal(await rpc.account(buffer), null, 'the loader consumed the approved buffer');
+    assert.equal(await rpc.account(await upgradeProposalAddress(target, buffer)), null, 'the executed proposal is closed');
+    note('governed upgrade executed', { target, deployedSlot: String(deployedSlot), upgradedSlot: String(upgradedSlot) });
+  }
 
   // Finality: the last stage reaches finalized commitment on this validator.
   await waitFor(evidence.stages.at(-1).signature, 'finalized');

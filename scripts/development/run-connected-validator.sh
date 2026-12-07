@@ -3,7 +3,8 @@
 # 1. Installs the pinned official Agave release (SHA-256 verified) unless AGAVE_BIN is supplied.
 # 2. Generates a throwaway reward-publisher key, builds the vault with that key compiled in
 #    (never the public fixture) and the transfer hook, both SBPFv3 with locked dependencies.
-# 3. Starts a loopback-only solana-test-validator with both ELFs at their program IDs.
+# 3. Starts a loopback-only solana-test-validator with both ELFs at their program IDs; the hook is
+#    upgradeable only through vault governance (ML-DSA proposal, timelock, exact buffer).
 # 4. Runs tests/connected/native-flow.test.mjs and writes evidence under target/connected/.
 set -euo pipefail
 
@@ -43,15 +44,26 @@ solana-keygen new --no-bip39-passphrase --silent --force -o "$treasury" >/dev/nu
 COUNTERFLOW_PROTOCOL_TREASURY="$(solana-keygen pubkey "$treasury")"
 export COUNTERFLOW_PROTOCOL_TREASURY
 echo "test protocol treasury: $COUNTERFLOW_PROTOCOL_TREASURY (throwaway, local only)"
+governor="$run/governor.json"
+solana-keygen new --no-bip39-passphrase --silent --force -o "$governor" >/dev/null
+COUNTERFLOW_UPGRADE_GOVERNOR="$(solana-keygen pubkey "$governor")"
+export COUNTERFLOW_UPGRADE_GOVERNOR
+echo "test upgrade governor: $COUNTERFLOW_UPGRADE_GOVERNOR (throwaway, local only)"
 
 cargo-build-sbf --tools-version "$PLATFORM_TOOLS" --arch v3 --manifest-path programs/transfer-hook/Cargo.toml --sbf-out-dir "$run/sbf" -- --locked
 cargo-build-sbf --tools-version "$PLATFORM_TOOLS" --arch v3 --manifest-path programs/vault/Cargo.toml --sbf-out-dir "$run/sbf" -- --locked
 sha256sum "$run/sbf/"*.so | tee "$run/program-hashes.txt"
 
+# The hook's upgrade authority is the vault's governance PDA, as in a governed release.
+governance="$(node --input-type=module -e "import { address, getProgramDerivedAddress } from '@solana/kit';
+const [pda] = await getProgramDerivedAddress({ programAddress: address('$VAULT_ID'), seeds: [new TextEncoder().encode('cf-upgrade-authority')] });
+console.log(pda);")"
+echo "governance upgrade authority: $governance"
+
 solana-test-validator --reset --quiet --ledger "$run/ledger" --bind-address 127.0.0.1 --rpc-port "$RPC_PORT" \
   --faucet-port "$((RPC_PORT + 1))" --dynamic-port-range "$((RPC_PORT + 10))-$((RPC_PORT + 40))" \
   --bpf-program "$VAULT_ID" "$run/sbf/counterflow_vault.so" \
-  --bpf-program "$HOOK_ID" "$run/sbf/counterflow_transfer_hook.so" \
+  --upgradeable-program "$HOOK_ID" "$run/sbf/counterflow_transfer_hook.so" "$governance" \
   > "$run/validator.log" 2>&1 &
 validator=$!
 trap 'kill "$validator" 2>/dev/null || true; wait "$validator" 2>/dev/null || true' EXIT
@@ -65,6 +77,14 @@ done
 solana -u "$rpc" feature status txv1aq4pp281K9um3tnPgkfX8UqtFT6wcVW3hNezGLL | tee "$run/feature-tx-v1.txt"
 grep -q "active" "$run/feature-tx-v1.txt" || { echo "Transaction V1 is not active on this validator" >&2; exit 1; }
 
+# A buffer holding the hook's own ELF, handed to the governance PDA. After that, nobody can rewrite it.
+payer="$run/buffer-payer.json"
+solana-keygen new --no-bip39-passphrase --silent --force -o "$payer" >/dev/null
+solana -u "$rpc" airdrop 10 "$payer" >/dev/null
+buffer="$(solana -u "$rpc" -k "$payer" program write-buffer "$run/sbf/counterflow_transfer_hook.so" --output json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).buffer))")"
+solana -u "$rpc" -k "$payer" program set-buffer-authority "$buffer" --new-buffer-authority "$governance" >/dev/null
+echo "governed upgrade buffer: $buffer"
+export COUNTERFLOW_GOVERNOR_KEYPAIR="$governor" COUNTERFLOW_UPGRADE_BUFFER="$buffer"
 export COUNTERFLOW_RPC="$rpc" COUNTERFLOW_PUBLISHER_KEYPAIR="$publisher" COUNTERFLOW_TREASURY_KEYPAIR="$treasury" COUNTERFLOW_EVIDENCE="$run/evidence.json"
 # Sequential: the indexer check consumes the flow's evidence and finalized blocks.
 node --test --test-reporter=spec tests/connected/native-flow.test.mjs 2>&1 | tee "$run/connected.log"

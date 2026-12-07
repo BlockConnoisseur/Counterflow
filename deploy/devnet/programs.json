@@ -8,14 +8,14 @@
   "upgradeAuthority": "AenuvWFKansXueHqatz6VNeUAm2bb3CTDZ1QH5Syq6yi",
   "recoveryDelaySlots": 9000,
   "deployed": {
-    "source": "Vault: CI run 47858856036 (ci/devnet-programs), artifact sbf-devnet, platform-tools v1.57. Hook: CI run 47827274092 (unchanged; identical bytes in 47858856036).",
+    "source": "Vault: CI run 47861635132 (ci/devnet-programs), artifact sbf-devnet, platform-tools v1.57. Hook: CI run 47827274092 (identical bytes rebuilt since).",
     "vault": {
       "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
       "programData": "5P6HsHMzy1sLWaehWGrAW56S58p5ZAcKBsgSLxrddAH5",
-      "slot": 530513792,
-      "elfSha256": "17e9f43a284347ae512dd4b5cf852781fd1ba86cd150872f0aa24b358d0d105c",
-      "programDataSha256": "9a411588284f0ec72f252def33f914562c43a6144ee32a8b19f7ec7dff068ea1",
-      "upgradedFrom": "bfb11f70adc1ed7d87aecfaec498b2173eaf73db770fa78c0a3b008402f72d1a"
+      "slot": 530516995,
+      "elfSha256": "31b1c801d4359357dfa94f42757047a0f3129ff291d312f22671b0f7c0c1356e",
+      "programDataSha256": "4ae6702ddd844170e4218aba948d5a0112e09a17a6c2a8c9245f648b9829e5c0",
+      "upgradedFrom": "17e9f43a284347ae512dd4b5cf852781fd1ba86cd150872f0aa24b358d0d105c"
     },
     "hook": {
       "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
@@ -32,5 +32,7 @@
       "address": "2qTexd5L7oFuh12TUQ761FhbW5uJ4rVZFyJpxsv8F3Jx",
       "reason": "Profile enrolled by a failed connected run whose ML-DSA credential was not persisted; it can never publish on this deployment. Replaced 7 Dec 2026."
     }
-  ]
+  ],
+  "upgradeGovernor": "5icZWK3w6dETGepZuu6WaN6ufxsyesNTKpfn5Ni2MnUt",
+  "upgradeDelaySlots": 300
 }

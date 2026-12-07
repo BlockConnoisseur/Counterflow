@@ -62,36 +62,31 @@ jobs:
             cargo-build-sbf --tools-version "$PLATFORM_TOOLS" --arch v3 --manifest-path "programs/$program/Cargo.toml" --sbf-out-dir target/sbf-runtime -- --locked
           done
           sha256sum target/sbf-runtime/*.so
-      - name: Release build refuses the fixture publisher
+      - name: Release builds enforce every reviewed setting
         run: |
-          if COUNTERFLOW_REWARD_PUBLISHER=92CudvFbL7Tyw2RkWC7NU1ehdNBSjy8FEG1TsJaN8wgz cargo check --locked --manifest-path programs/vault/Cargo.toml --features production 2>err.txt; then
-            echo "production build accepted the public fixture publisher" >&2; exit 1
-          fi
-          grep -q "must not use the public fixture reward publisher" err.txt
-      - name: Release build refuses a missing or shared protocol treasury
-        run: |
-          publisher=$(jq -r .rewardPublisher deploy/devnet/programs.json)
-          if COUNTERFLOW_REWARD_PUBLISHER=$publisher cargo check --locked --manifest-path programs/vault/Cargo.toml --features production 2>err.txt; then
-            echo "production build accepted a missing protocol treasury" >&2; exit 1
-          fi
-          grep -q "COUNTERFLOW_PROTOCOL_TREASURY" err.txt
-          if COUNTERFLOW_REWARD_PUBLISHER=$publisher COUNTERFLOW_PROTOCOL_TREASURY=$publisher cargo check --locked --manifest-path programs/vault/Cargo.toml --features production 2>err.txt; then
-            echo "production build accepted a treasury equal to the publisher" >&2; exit 1
-          fi
-          grep -q "the protocol treasury and reward publisher must differ" err.txt
-      - name: Release build refuses the fixture program identities
-        run: |
-          if COUNTERFLOW_REWARD_PUBLISHER=2qTexd5L7oFuh12TUQ761FhbW5uJ4rVZFyJpxsv8F3Jx COUNTERFLOW_PROTOCOL_TREASURY=$(jq -r .protocolTreasury deploy/devnet/programs.json) COUNTERFLOW_RECOVERY_DELAY_SLOTS=216000 cargo check --locked --manifest-path programs/vault/Cargo.toml --features production 2>err.txt; then
-            echo "production build accepted missing program identities" >&2; exit 1
-          fi
-          grep -q "require COUNTERFLOW_VAULT_ID and COUNTERFLOW_HOOK_ID" err.txt
-      - name: Release build accepts complete reviewed settings
-        run: |
-          COUNTERFLOW_VAULT_ID=$(jq -r .vaultProgram deploy/devnet/programs.json) COUNTERFLOW_HOOK_ID=$(jq -r .hookProgram deploy/devnet/programs.json)           COUNTERFLOW_REWARD_PUBLISHER=$(jq -r .rewardPublisher deploy/devnet/programs.json) COUNTERFLOW_RECOVERY_DELAY_SLOTS=216000 COUNTERFLOW_PROTOCOL_TREASURY=$(jq -r .protocolTreasury deploy/devnet/programs.json)             cargo check --locked --manifest-path programs/vault/Cargo.toml --features production
-          if COUNTERFLOW_VAULT_ID=$(jq -r .vaultProgram deploy/devnet/programs.json) COUNTERFLOW_HOOK_ID=$(jq -r .hookProgram deploy/devnet/programs.json)              COUNTERFLOW_REWARD_PUBLISHER=$(jq -r .rewardPublisher deploy/devnet/programs.json) COUNTERFLOW_RECOVERY_DELAY_SLOTS=64 COUNTERFLOW_PROTOCOL_TREASURY=$(jq -r .protocolTreasury deploy/devnet/programs.json)              cargo check --locked --manifest-path programs/vault/Cargo.toml --features production 2>err.txt; then
-            echo "production build accepted a 64-slot recovery delay" >&2; exit 1
-          fi
-          grep -q "COUNTERFLOW_RECOVERY_DELAY_SLOTS >= 216000" err.txt
+          cfg=deploy/devnet/programs.json
+          export COUNTERFLOW_VAULT_ID=$(jq -r .vaultProgram $cfg) COUNTERFLOW_HOOK_ID=$(jq -r .hookProgram $cfg)
+          export COUNTERFLOW_REWARD_PUBLISHER=$(jq -r .rewardPublisher $cfg) COUNTERFLOW_PROTOCOL_TREASURY=$(jq -r .protocolTreasury $cfg)
+          export COUNTERFLOW_UPGRADE_GOVERNOR=$(jq -r .upgradeGovernor $cfg)
+          export COUNTERFLOW_RECOVERY_DELAY_SLOTS=216000 COUNTERFLOW_UPGRADE_DELAY_SLOTS=432000
+          check() { cargo check --locked --manifest-path programs/vault/Cargo.toml --features production; }
+          check
+          # Each case changes one setting; the build must fail with the named reason.
+          refuse() {
+            local expect="$1"; shift
+            if env "$@" cargo check --locked --manifest-path programs/vault/Cargo.toml --features production 2>err.txt; then
+              echo "production build accepted: $*" >&2; exit 1
+            fi
+            grep -q "$expect" err.txt || { cat err.txt; exit 1; }
+          }
+          refuse "must not use the public fixture reward publisher" COUNTERFLOW_REWARD_PUBLISHER=92CudvFbL7Tyw2RkWC7NU1ehdNBSjy8FEG1TsJaN8wgz
+          refuse "production builds require COUNTERFLOW_PROTOCOL_TREASURY" -u COUNTERFLOW_PROTOCOL_TREASURY
+          refuse "the protocol treasury and reward publisher must differ" COUNTERFLOW_PROTOCOL_TREASURY=$COUNTERFLOW_REWARD_PUBLISHER
+          refuse "require COUNTERFLOW_VAULT_ID and COUNTERFLOW_HOOK_ID" -u COUNTERFLOW_VAULT_ID -u COUNTERFLOW_HOOK_ID
+          refuse "COUNTERFLOW_RECOVERY_DELAY_SLOTS >= 216000" COUNTERFLOW_RECOVERY_DELAY_SLOTS=64
+          refuse "production builds require COUNTERFLOW_UPGRADE_GOVERNOR" -u COUNTERFLOW_UPGRADE_GOVERNOR
+          refuse "upgrade governor must differ" COUNTERFLOW_UPGRADE_GOVERNOR=$COUNTERFLOW_PROTOCOL_TREASURY
+          refuse "COUNTERFLOW_UPGRADE_DELAY_SLOTS >= 432000" COUNTERFLOW_UPGRADE_DELAY_SLOTS=64
       - name: Devnet build (pinned identities from deploy/devnet/programs.json)
         run: |
           export COUNTERFLOW_VAULT_ID=$(jq -r .vaultProgram deploy/devnet/programs.json)
@@ -99,6 +94,8 @@ jobs:
           export COUNTERFLOW_REWARD_PUBLISHER=$(jq -r .rewardPublisher deploy/devnet/programs.json)
           export COUNTERFLOW_RECOVERY_DELAY_SLOTS=$(jq -r .recoveryDelaySlots deploy/devnet/programs.json)
           export COUNTERFLOW_PROTOCOL_TREASURY=$(jq -r .protocolTreasury deploy/devnet/programs.json)
+          export COUNTERFLOW_UPGRADE_GOVERNOR=$(jq -r .upgradeGovernor deploy/devnet/programs.json)
+          export COUNTERFLOW_UPGRADE_DELAY_SLOTS=$(jq -r .upgradeDelaySlots deploy/devnet/programs.json)
           for program in transfer-hook vault; do
             cargo-build-sbf --tools-version "$PLATFORM_TOOLS" --arch v3 --manifest-path "programs/$program/Cargo.toml" --sbf-out-dir target/sbf-devnet -- --locked
           done
@@ -145,6 +142,8 @@ jobs:
             target/connected/*.log
             !target/connected/publisher.json
             !target/connected/treasury.json
+            !target/connected/governor.json
+            !target/connected/buffer-payer.json
             !target/connected/*.participants.json
           if-no-files-found: warn
 

@@ -423,6 +423,60 @@ impl EpochIntent<'_> {
     }
 }
 
+const UPGRADE_DOMAIN: &[u8] = b"counterflow.upgrade";
+const UPGRADE_LEN: usize = UPGRADE_DOMAIN.len() + 2 + 7 * 32 + 4 + 8;
+
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum UpgradeAction {
+    /// Replace a Counterflow program with one exact buffer after the timelock.
+    Upgrade = 1,
+    /// Withdraw a pending proposal.
+    Cancel = 2,
+    /// Remove the upgrade authority after the timelock (the program becomes immutable).
+    Finalize = 3,
+}
+
+/// Program governance. The governor's ML-DSA key signs the action, the target program, the
+/// buffer and the SHA-256 of its full account data, so a forged Ed25519 governor signature
+/// cannot propose, cancel or redirect an upgrade. The profile nonce makes each proof single-use.
+pub struct UpgradeIntent {
+    pub action: UpgradeAction,
+    pub deployment: Id,
+    pub program: Id,
+    pub governor: Id,
+    pub profile: Id,
+    pub target: Id,
+    pub buffer: Id,
+    pub buffer_hash: Id,
+    pub key_epoch: u32,
+    pub nonce: u64,
+}
+
+impl UpgradeIntent {
+    pub fn signing_bytes(&self) -> [u8; UPGRADE_LEN] {
+        let mut bytes = [0; UPGRADE_LEN];
+        bytes[..UPGRADE_DOMAIN.len()].copy_from_slice(UPGRADE_DOMAIN);
+        bytes[UPGRADE_DOMAIN.len()] = SCHEMA;
+        bytes[UPGRADE_DOMAIN.len() + 1] = self.action as u8;
+        let rest = &mut bytes[UPGRADE_DOMAIN.len() + 2..];
+        let (ids, rest) = rest.split_at_mut(7 * 32);
+        for (field, value) in ids.chunks_exact_mut(32).zip([
+            self.deployment, self.program, self.governor, self.profile, self.target, self.buffer, self.buffer_hash,
+        ]) {
+            field.copy_from_slice(&value);
+        }
+        rest[..4].copy_from_slice(&self.key_epoch.to_le_bytes());
+        rest[4..].copy_from_slice(&self.nonce.to_le_bytes());
+        bytes
+    }
+
+    /// Callers authenticate the governor's active profile and its prepared key.
+    pub fn verify(&self, prepared: &[u8], proof: &[u8]) -> Result<(), AuthorizationError> {
+        verify_prepared_bytes(prepared, &self.signing_bytes(), proof)
+    }
+}
+
 const RECOVERY_DOMAIN: &[u8] = b"counterflow.recovery";
 const RECOVERY_LEN: usize = RECOVERY_DOMAIN.len() + 2 + 7 * 32 + 6 * 8;
 
