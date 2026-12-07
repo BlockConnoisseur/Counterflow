@@ -62,7 +62,7 @@ export const REVIEWED_PUBLIC_DEPLOYMENTS: Readonly<Record<string, readonly Nativ
   EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG: [
     { address: address('9PrJMajbAuiGUroFEKLp1v7XFWkyt1dTHTqDznSArcgY'), loader: address(UPGRADEABLE),
       dataSha256: '736a549ed1c9c893b85afb5ffe5d57e26675832c59ff2ebb1b67a0ae2737f83e',
-      programData: { address: address('5P6HsHMzy1sLWaehWGrAW56S58p5ZAcKBsgSLxrddAH5'), dataSha256: '9a411588284f0ec72f252def33f914562c43a6144ee32a8b19f7ec7dff068ea1' } },
+      programData: { address: address('5P6HsHMzy1sLWaehWGrAW56S58p5ZAcKBsgSLxrddAH5'), dataSha256: '4ae6702ddd844170e4218aba948d5a0112e09a17a6c2a8c9245f648b9829e5c0' } },
     { address: address('F3uyD8NsH8XQeHb6pgWZBMKHWLDjU761juWQuSZ7tQju'), loader: address(UPGRADEABLE),
       dataSha256: '33229c9a06740d6b6dea111dcd261bb8caade70be7cc4f87553bbb3e1fc408a9',
       programData: { address: address('Ai2EwgtAogbuo8fKPzbFx7zCgxhYLfswiWiBdu1S4LWi'), dataSha256: '0ae1485ecf20fbc598a29b7364ce70c9713b2597daffd59259d1f48b11ca7e1f' } },
