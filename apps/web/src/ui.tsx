@@ -120,13 +120,13 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
         <Wordmark />
         <nav className="desktop-nav" aria-label="Primary">{home ? <><a href="/discover">Discover</a><a href="#security">Security</a><a href="/protocol">Protocol</a><a href="/docs">Docs</a></> : primary.map(item => navLink(item, section === '/creator' && item.route === '/rewards'))}</nav>
         <div className="header-actions">
-          <button className="mock-data-toggle" type="button" aria-pressed={simulationEnabled} disabled={mockBusy || nativeBusy} onClick={async () => {
+          {!home && <button className="mock-data-toggle" type="button" aria-pressed={simulationEnabled} disabled={mockBusy || nativeBusy} onClick={async () => {
             if (simulationEnabled) { setSimulationEnabled(false); return; }
             setMockBusy(true); setSimulationEnabled(true);
-            try { await startLab(); } catch { setSimulationEnabled(false); toast.error('Mock data could not load', { description: 'Reload the page and try again.' }); }
+            try { await startLab(); } catch { setSimulationEnabled(false); toast.error('Simulation could not load', { description: 'Reload the page and try again.' }); }
             finally { setMockBusy(false); }
-          }}>{mockBusy ? 'Loading…' : 'Mock data'}<span aria-hidden="true">{simulationEnabled ? 'On' : 'Off'}</span></button>
-          {home ? <><a className="mobile-docs-link" href="/docs">Docs</a><a className="button button-primary" href="/discover">Launch app<ArrowUpRight size={16} aria-hidden="true" /></a></> : <><button className="global-search" type="button" aria-label="Search Counterflow" onClick={() => { setQuery(''); setPanel('search'); }}><Search size={17} /><kbd><Command size={12} />K</kbd></button>
+          }}>{mockBusy ? 'Loading…' : 'Simulation'}<span aria-hidden="true">{simulationEnabled ? 'On' : 'Off'}</span></button>}
+          {home ? <><a className="mobile-docs-link" href="/docs">Docs</a><a className="button button-primary" href="/discover">Open app<ArrowUpRight size={16} aria-hidden="true" /></a></> : <><button className="global-search" type="button" aria-label="Search Counterflow" onClick={() => { setQuery(''); setPanel('search'); }}><Search size={17} /><kbd><Command size={12} />K</kbd></button>
           <button className="button button-wallet" type="button" aria-label={wallet ? 'Wallet ' + shortId(wallet.address) : 'Connect wallet'} onClick={() => setPanel('wallet')}><Wallet size={16} /><span>{wallet ? shortId(wallet.address) : 'Connect wallet'}</span></button></>}
           <button className="icon-button menu-trigger" type="button" aria-label="More pages" onClick={() => setPanel('nav')}><Menu size={20} /></button>
         </div>

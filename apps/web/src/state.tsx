@@ -148,7 +148,7 @@ export function StateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (simulationEnabled) {
       void startLab().catch(() => {
-        toast.error('Sample data could not load', { description: 'Turn Mock data off and on to retry. Use a browser with secure Ed25519 support.' });
+        toast.error('Sample data could not load', { description: 'Turn Simulation off and on to retry. Use a browser with secure Ed25519 support.' });
       });
     }
   }, [simulationEnabled]);

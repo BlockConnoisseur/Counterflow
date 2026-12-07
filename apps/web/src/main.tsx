@@ -81,7 +81,7 @@ function App() {
   else if (path === '/docs') page = <Docs search={search} />;
   else if (path === '/settings') page = <SettingsPage />;
   else if (path === '/rewards' || path === '/creator') page = <Rewards key={path} creator={path === '/creator'} />;
-  else page = <div className="page-wrap not-found"><BrandMark className="not-found-mark" size={80} /><span className="eyebrow">404 · OFF COURSE</span><PageHeader title="This path ends here." description="The page may have moved. Find your way back to Counterflow." /><div className="button-row"><a href="/" className="button button-primary">Return home</a><a href="/markets" className="button button-secondary">Browse markets</a></div></div>;
+  else page = <div className="page-wrap not-found"><BrandMark className="not-found-mark" size={80} /><span className="eyebrow">Error 404</span><PageHeader title="This path ends here." description="The page may have moved. Find your way back to Counterflow." /><div className="button-row"><a href="/" className="button button-primary">Return home</a><a href="/markets" className="button button-secondary">Browse markets</a></div></div>;
   useEffect(() => { document.getElementById('main-content')?.focus({ preventScroll: true }); }, [path]);
   return <><Shell path={path}><PageBoundary key={path}><Suspense fallback={<Skeleton page />}>{page}</Suspense></PageBoundary></Shell><AppToaster /></>;
 }
