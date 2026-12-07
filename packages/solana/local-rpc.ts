@@ -17,11 +17,13 @@ export function createLocalNativeRpc(endpoint: string, genesis: Blockhash, allow
     throw new Error('Native RPC tests require an explicit loopback endpoint.');
   }
 
-  // A pooled keep-alive socket to a restarted node fails before any response arrives. JSON-RPC reads
-  // are idempotent and resending identical signed bytes keeps the same signature, so a bounded retry
-  // of connection failures (never timeouts, aborts or HTTP errors) cannot apply an effect twice.
+  // A pooled keep-alive socket to a restarted node fails before any response arrives. Reads are
+  // idempotent, so connection failures (never timeouts, aborts or HTTP errors) are retried a bounded
+  // number of times. sendTransaction is never retried: an unknown submission is reconciled by
+  // signature status, never by a duplicate send.
   const transport: RpcTransport = async <T,>({ payload, signal }: Parameters<RpcTransport>[0]) => {
     const body = stringifyJsonWithBigInts(payload);
+    const retries = (payload as { method?: string }).method === 'sendTransaction' ? 0 : CONNECTION_RETRIES;
     let response: Response;
     for (let attempt = 0; ; attempt++) {
       try {
@@ -31,7 +33,7 @@ export function createLocalNativeRpc(endpoint: string, genesis: Blockhash, allow
         });
         break;
       } catch (error) {
-        if (attempt >= CONNECTION_RETRIES || !(error instanceof TypeError) || signal?.aborted) throw error;
+        if (attempt >= retries || !(error instanceof TypeError) || signal?.aborted) throw error;
         await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
       }
     }

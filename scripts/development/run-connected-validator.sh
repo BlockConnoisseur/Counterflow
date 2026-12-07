@@ -47,7 +47,8 @@ sha256sum "$run/sbf/"*.so | tee "$run/program-hashes.txt"
 export CONNECTED_RUN="$run" RPC_PORT
 control="$root/scripts/development/connected-validator-control.sh"
 : > "$run/validator.log"
-trap 'bash "$control" stop || true' EXIT
+# Keep the node's own log tail (public chain data only) next to the evidence for diagnosis.
+trap 'bash "$control" stop || true; tail -n 400 "$run/ledger/validator.log" > "$run/validator-node.log" 2>/dev/null || true' EXIT
 bash "$control" start
 rpc="http://127.0.0.1:$RPC_PORT/"
 solana -u "$rpc" feature status txv1aq4pp281K9um3tnPgkfX8UqtFT6wcVW3hNezGLL | tee "$run/feature-tx-v1.txt"

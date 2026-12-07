@@ -1,6 +1,8 @@
-// Transport resilience for the loopback native RPC client: a connection dropped before any response
-// (for example a pooled socket to a restarted validator) is retried a bounded number of times;
-// HTTP errors are not retried. Source: connected-flow interrupted submission and restart (priority 2).
+// Transport resilience for the loopback native RPC client: a read whose connection drops before any
+// response (for example a pooled socket to a restarted validator) is retried a bounded number of
+// times; HTTP errors and sendTransaction are never retried (the no-duplicate-send guarantee is
+// covered through the real submit path in native-wallet-flow.test.mjs). Source: connected-flow
+// interrupted submission and restart (priority 2).
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';

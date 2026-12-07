@@ -42,8 +42,8 @@ const encoder = getTransactionEncoder(), decoder = getTransactionDecoder();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const json = value => JSON.stringify(value, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
-// Same bounded retry as the client transport: only connection failures before any response
-// (a pooled socket to the crashed validator), never HTTP or JSON-RPC errors.
+// Same bounded retry as the client transport: only reads whose connection failed before any response
+// (a pooled socket to the crashed validator); never sends, HTTP or JSON-RPC errors.
 async function raw(method, params) {
   let response;
   for (let attempt = 0; ; attempt++) {
@@ -52,7 +52,7 @@ async function raw(method, params) {
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
       break;
     } catch (error) {
-      if (attempt >= 2 || !(error instanceof TypeError)) throw error;
+      if (attempt >= 2 || method === 'sendTransaction' || !(error instanceof TypeError)) throw error;
       await sleep(250 * (attempt + 1));
     }
   }
@@ -388,8 +388,9 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   await rejected('duplicate holder claim', holder, [await claimHolderRewards(h.a, end, q, b, [sibling])]);
 
   // 11. Interrupted submission: the validator is killed right after a broadcast and restarted on the
-  // same ledger. The client recovers only by status lookup and resending the identical signed bytes,
-  // so the order applies exactly once whichever way the crash fell.
+  // same ledger. Recovery follows the client's reconcile rules (native-client.ts): never resend; read
+  // the signature status; declare expiry only once the confirmed block height passes the lifetime's
+  // lastValidBlockHeight, then check status once more. A lagging node cannot expire an order early.
   const control = process.env.COUNTERFLOW_VALIDATOR_CONTROL;
   assert.ok(control, 'COUNTERFLOW_VALIDATOR_CONTROL is required: crash and restart recovery are part of this flow');
   await waitFor(evidence.stages.at(-1).signature, 'finalized');
@@ -399,39 +400,47 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   const pendingLife = await freshLifetime();
   const pendingSigned = await signWith(holder, compileNativeV1(holder.address, [pending.built.instruction(pending.proof)], pendingLife));
   const pendingWire = getBase64EncodedWireTransaction(pendingSigned);
-  const sendPending = () => raw('sendTransaction', [pendingWire, { encoding: 'base64', skipPreflight: true, maxRetries: 0 }]);
-  const pendingSig = await sendPending();
+  const submitted = await rpc.submit(pendingSigned);
+  assert.notEqual(submitted.status, 'simulation-failed', 'interrupted order passes preflight');
+  const pendingSig = submitted.signature;
   execFileSync('bash', [control, 'crash'], { stdio: 'inherit' });
   execFileSync('bash', [control, 'start'], { stdio: 'inherit' });
   assert.equal(await raw('getGenesisHash', []), genesis, 'restart keeps the same ledger and genesis');
-  assert.ok(await landed(evidence.stages[0].signature), 'pre-crash history is still served after restart');
-  let recovered = null, resends = 0;
-  for (let i = 0; i < 240; i++) {
-    const st = (await raw('getSignatureStatuses', [[pendingSig], { searchTransactionHistory: true }])).value[0];
-    if (st?.err) assert.fail(`interrupted order failed on chain: ${json(st.err)}`);
-    if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) { recovered = st; break; }
-    if (!(await raw('isBlockhashValid', [pendingLife.blockhash, { commitment: 'processed' }])).value) break;
-    await sendPending().catch(() => {}); resends++;
-    await sleep(1000);
+  let caughtUp = false;
+  for (let i = 0; i < 240 && !caughtUp; i++) {
+    caughtUp = BigInt(await raw('getSlot', [{ commitment: 'finalized' }])) >= durableSlot;
+    if (!caughtUp) await sleep(500);
   }
-  let interruption;
-  if (recovered) {
+  assert.ok(caughtUp, `restarted node must recover its pre-crash finalized slot ${durableSlot}`);
+  assert.ok(await landed(evidence.stages.at(-1).signature), 'the last pre-crash finalized stage is still served');
+  let interruption, lookups = 0;
+  for (;;) {
+    assert.ok(++lookups < 600, 'interrupted order never resolved');
+    const st = await rpc.status(pendingSig);
+    if (st?.err) assert.fail(`interrupted order failed on chain: ${json(st.err)}`);
+    if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) { interruption = 'landed'; break; }
+    if (!st && await rpc.blockHeight() > pendingLife.lastValidBlockHeight) {
+      const last = await rpc.status(pendingSig);
+      if (!last) { interruption = 'expired'; break; }
+    }
+    await sleep(500);
+  }
+  if (interruption === 'landed') {
     assert.equal((await h.profile()).nonce, durable.nonce + 1n, 'interrupted order consumed one nonce');
     assert.deepEqual(await market(), pending.quote.next, 'interrupted order applied exactly once');
     assert.equal(await tokenAmount(h.a.baseUser), durable.base - pending.quote.input);
     assert.equal(await tokenAmount(h.a.quoteUser), durable.quote + pending.quote.output);
     evidence.extraTrades.push(pendingSig);
-    interruption = 'landed';
   } else {
     assert.deepEqual(await snapshot(), durable, 'an expired, never-landed submission left no effect');
-    await settle('AMM sell re-signed after interrupted submission', h, await order(h, 'sell', (await tokenAmount(h.a.baseUser)) / 10n));
-    interruption = 'expired unlanded, re-signed with a new lifetime';
+    await settle('AMM sell re-signed after expired interrupted submission', h, await order(h, 'sell', (await tokenAmount(h.a.baseUser)) / 10n));
   }
+  // A third party rebroadcasting the original bytes after recovery changes nothing.
   const afterRecovery = await snapshot();
-  await sendPending().catch(() => {});
+  await raw('sendTransaction', [pendingWire, { encoding: 'base64', skipPreflight: true, maxRetries: 0 }]).catch(() => {});
   await sleep(3000);
-  assert.deepEqual(await snapshot(), afterRecovery, 'resending the interrupted bytes after recovery executes nothing');
-  note('interrupted submission across validator crash and restart', { outcome: interruption, signature: pendingSig, resends, durableSlot: String(durableSlot) });
+  assert.deepEqual(await snapshot(), afterRecovery, 'rebroadcasting the interrupted bytes after recovery executes nothing');
+  note('interrupted submission across validator crash and restart', { outcome: interruption, signature: pendingSig, lookups, durableSlot: String(durableSlot) });
   const resumed = await settle('AMM buy after validator restart', h, await order(h, 'buy', 1n * SCALE));
   assert.ok(BigInt(resumed.slot) > durableSlot, 'post-restart order lands in a later slot');
   note('trading resumed after restart on the same ledger', { slot: String(resumed.slot) });
