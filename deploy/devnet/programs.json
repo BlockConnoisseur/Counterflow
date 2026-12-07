@@ -3,25 +3,34 @@
   "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
   "vaultProgram": "9PrJMajbAuiGUroFEKLp1v7XFWkyt1dTHTqDznSArcgY",
   "hookProgram": "F3uyD8NsH8XQeHb6pgWZBMKHWLDjU761juWQuSZ7tQju",
-  "rewardPublisher": "2qTexd5L7oFuh12TUQ761FhbW5uJ4rVZFyJpxsv8F3Jx",
+  "rewardPublisher": "CoTZekH6WZa1kGL1Jo3ahY5AkgAFu1pAXEPfC7b6aLLf",
   "protocolTreasury": "4B7wvVCA26vx7EJ3QxBiMQ4wfuqz5aVLVVgF2MEA3Kdv",
   "upgradeAuthority": "AenuvWFKansXueHqatz6VNeUAm2bb3CTDZ1QH5Syq6yi",
   "recoveryDelaySlots": 9000,
   "deployed": {
-    "source": "CI run 47827274092 (ci/devnet-programs), artifact sbf-devnet, platform-tools v1.57",
+    "source": "Vault: CI run 47858856036 (ci/devnet-programs), artifact sbf-devnet, platform-tools v1.57. Hook: CI run 47827274092 (unchanged; identical bytes in 47858856036).",
     "vault": {
       "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
       "programData": "5P6HsHMzy1sLWaehWGrAW56S58p5ZAcKBsgSLxrddAH5",
-      "slot": 530487717,
-      "elfSha256": "bfb11f70adc1ed7d87aecfaec498b2173eaf73db770fa78c0a3b008402f72d1a"
+      "slot": 530513792,
+      "elfSha256": "17e9f43a284347ae512dd4b5cf852781fd1ba86cd150872f0aa24b358d0d105c",
+      "programDataSha256": "9a411588284f0ec72f252def33f914562c43a6144ee32a8b19f7ec7dff068ea1",
+      "upgradedFrom": "bfb11f70adc1ed7d87aecfaec498b2173eaf73db770fa78c0a3b008402f72d1a"
     },
     "hook": {
       "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
       "programData": "Ai2EwgtAogbuo8fKPzbFx7zCgxhYLfswiWiBdu1S4LWi",
       "slot": 530487793,
-      "elfSha256": "031020bc171d09574c6d897da73f13072451fa32279cfcd537eb9fb37c78575b"
+      "elfSha256": "031020bc171d09574c6d897da73f13072451fa32279cfcd537eb9fb37c78575b",
+      "programDataSha256": "0ae1485ecf20fbc598a29b7364ce70c9713b2597daffd59259d1f48b11ca7e1f"
     },
-    "verified": "solana program dump bytes equal the CI artifact for both programs (7 Dec 2026)"
+    "verified": "solana program dump bytes equal the CI artifact for both programs (7 Dec 2026, after the vault upgrade)"
   },
-  "note": "Devnet test identities only. Never reuse for mainnet; production identities are assigned by the authorized release process."
+  "note": "Devnet test identities only. Never reuse for mainnet; production identities are assigned by the authorized release process.",
+  "retiredRewardPublishers": [
+    {
+      "address": "2qTexd5L7oFuh12TUQ761FhbW5uJ4rVZFyJpxsv8F3Jx",
+      "reason": "Profile enrolled by a failed connected run whose ML-DSA credential was not persisted; it can never publish on this deployment. Replaced 7 Dec 2026."
+    }
+  ]
 }

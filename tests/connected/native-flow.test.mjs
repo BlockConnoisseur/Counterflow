@@ -6,7 +6,7 @@
 // 7 (hook/permit enforcement, replay, rollback) and 10 (reward publish/claim reconciliation).
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import {
@@ -30,7 +30,7 @@ import {
   deriveHolderClaim, deriveRewardEpoch, holderRewardLeaf, publishRewardEpoch, rewardEpochSigningBytes, rewardEpochTerms, rewardNode, verifyHolderProof,
 } from '../../packages/solana/native-rewards.ts';
 import { deriveNativeMarketAccounts } from '../../packages/solana/native-market.ts';
-import { LOCAL_CHAIN, compileNativeV1, signNativeLocalTransaction } from '../../packages/solana/native-transaction.ts';
+import { LOCAL_CHAIN, chainForGenesis, compileNativeV1, signNativeLocalTransaction } from '../../packages/solana/native-transaction.ts';
 import { createLocalNativeRpc } from '../../packages/solana/local-rpc.ts';
 
 const endpoint = process.env.COUNTERFLOW_RPC;
@@ -40,6 +40,9 @@ const evidencePath = process.env.COUNTERFLOW_EVIDENCE ?? 'target/connected/evide
 // Public clusters have no faucet: a funder key pays each participant, and leftovers return to it.
 // Throwaway participant seeds are written beside the evidence so an interrupted run strands nothing.
 const funderPath = process.env.COUNTERFLOW_FUNDER_KEYPAIR;
+// Long-lived identities (a public cluster's compiled publisher and treasury) keep their profile across runs.
+// Their ML-DSA seeds and deployment id are written here before enrollment, so a failed run cannot strand a profile.
+const identityPath = process.env.COUNTERFLOW_IDENTITY_STATE;
 const fundLamports = BigInt(process.env.COUNTERFLOW_FUND_LAMPORTS ?? '1500000000');
 const encoder = getTransactionEncoder(), decoder = getTransactionDecoder();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -50,7 +53,8 @@ async function raw(method, params) {
   for (let attempt = 0; ; attempt++) {
     response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
-    if (response.status !== 429 || method === 'sendTransaction' || attempt >= 6) break;
+    // A 429 means the gateway refused the request. Resending identical signed bytes is safe: one signature lands at most once.
+    if (response.status !== 429 || attempt >= 6) break;
     await sleep(500 * 2 ** attempt);
   }
   const body = await response.json();
@@ -58,30 +62,33 @@ async function raw(method, params) {
   return body.result;
 }
 
+// Set from the validator's genesis before anything is signed: devnet signs for solana:devnet.
+let chain = LOCAL_CHAIN;
 function fixtureWallet(signer) {
   const account = { address: signer.address, publicKey: Uint8Array.from(getAddressEncoder().encode(signer.address)),
-    chains: [LOCAL_CHAIN], features: [SolanaSignTransaction] };
+    chains: [chain], features: [SolanaSignTransaction] };
   const feature = { version: '1.0.0', supportedTransactionVersions: [1],
     async signTransaction(...inputs) {
       return Promise.all(inputs.map(async ({ transaction }) => ({
         signedTransaction: Uint8Array.from(encoder.encode(await signTransaction([signer.keyPair], decoder.decode(transaction)))),
       })));
     } };
-  return { account, wallet: { accounts: [account], chains: [LOCAL_CHAIN], features: { [SolanaSignTransaction]: feature } } };
+  return { account, wallet: { accounts: [account], chains: [chain], features: { [SolanaSignTransaction]: feature } } };
 }
 
 const wallets = new Map();
 async function signWith(signer, unsigned) {
   if (!wallets.has(signer.address)) wallets.set(signer.address, fixtureWallet(signer));
   const { wallet, account } = wallets.get(signer.address);
-  return signNativeLocalTransaction(wallet, account, unsigned);
+  return signNativeLocalTransaction(wallet, account, unsigned, [1], chain);
 }
 
-test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERFLOW_RPC not set', timeout: 30 * 60_000 }, async () => {
+test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERFLOW_RPC not set', timeout: 30 * 60_000 }, async t => {
   assert.ok(publisherPath, 'COUNTERFLOW_PUBLISHER_KEYPAIR is required');
   const genesis = await raw('getGenesisHash', []);
+  chain = chainForGenesis(genesis);
   const rpc = createLocalNativeRpc(endpoint, genesis);
-  const evidence = { endpoint, genesis, version: await raw('getVersion', []), stages: [], checks: [] };
+  const evidence = { endpoint, genesis, chain, version: await raw('getVersion', []), stages: [], checks: [] };
   const note = (check, detail = {}) => { evidence.checks.push({ check, ...detail }); };
 
   // Programs must be the executables under test, not placeholders.
@@ -126,6 +133,15 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   if (funder) {
     await stage('fund participants', funder, [creator, holder, publisher, treasury].map(who =>
       getTransferSolInstruction({ source: funder, destination: who.address, amount: fundLamports })));
+    // Return leftovers whether the run passes or fails. Drain to zero: a remainder below rent exemption is refused.
+    t.after(async () => {
+      for (const who of [creator, holder, publisher, treasury]) {
+        try {
+          const left = BigInt((await raw('getBalance', [who.address, { commitment: 'confirmed' }])).value) - 5_000n;
+          if (left > 0n) await stage('return leftover SOL', who, [getTransferSolInstruction({ source: who, destination: funder.address, amount: left })]);
+        } catch (error) { console.error('leftover return failed for', who.address, error.message); }
+      }
+    });
   }
   async function landed(signature) {
     return raw('getTransaction', [signature, { encoding: 'base64', maxSupportedTransactionVersion: 1, commitment: 'confirmed' }]);
@@ -213,7 +229,34 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   Object.assign(evidence, { publisher: publisher.address, treasury: treasury.address, market: c.market, baseMint, quoteMint: quoteMint.address, creator: creator.address, holder: holder.address });
 
   // 3. Enrollment: independent ML-DSA-44 credential per user, prepared verifier rows, proof of possession.
-  const deployment = crypto.getRandomValues(new Uint8Array(32));
+  const hex = bytes => Buffer.from(bytes).toString('hex');
+  const identity = identityPath ? (existsSync(identityPath) ? JSON.parse(readFileSync(identityPath, 'utf8')) : { genesis, deployment: hex(randomBytes(32)), seeds: {} }) : null;
+  if (identity) assert.equal(identity.genesis, genesis, 'COUNTERFLOW_IDENTITY_STATE belongs to another cluster');
+  const deployment = identity ? Uint8Array.from(Buffer.from(identity.deployment, 'hex')) : crypto.getRandomValues(new Uint8Array(32));
+  const saveIdentity = () => writeFileSync(identityPath, JSON.stringify(identity, null, 2), { mode: 0o600 });
+  if (identity && !existsSync(identityPath)) saveIdentity();
+  const longLivedCredential = (label, owner) => {
+    if (!identity) return ml_dsa44.keygen();
+    let entry = identity.seeds[label];
+    if (entry && entry.owner !== owner) throw new Error(`${label} identity state belongs to ${entry.owner}, not ${owner}`);
+    if (!entry) { entry = identity.seeds[label] = { owner, seed: hex(randomBytes(32)) }; saveIdentity(); }
+    return ml_dsa44.keygen(Uint8Array.from(Buffer.from(entry.seed, 'hex')));
+  };
+  // Enrolls once; afterwards verifies the existing profile holds this deployment and exactly this ML-DSA key.
+  const enrollLongLived = async (label, signer, a, credential) => {
+    const existing = (await raw('getAccountInfo', [a.profile, { encoding: 'base64', commitment: 'confirmed' }])).value;
+    if (existing) {
+      const data = Uint8Array.from(Buffer.from(existing.data[0], 'base64'));
+      const active = decodeActiveProfile(a, { address: a.profile, programAddress: existing.owner, data });
+      assert.deepEqual(active.deployment, deployment, `${label} profile is bound to another deployment id`);
+      assert.deepEqual(data.slice(88, 88 + 1312), Uint8Array.from(credential.publicKey), `${label} profile holds a different ML-DSA key`);
+      note(`${label} profile reused`, { profile: a.profile, epoch: String(active.epoch), nonce: String(active.nonce) });
+      return;
+    }
+    await stage(`${label} enrollment`, signer, [enrollProfile(a, deployment, credential.publicKey)]);
+    for (let row = 0; row < 4; row++) await stage(`${label} verifier row ${row + 1}`, signer, [prepareProfile(a)]);
+    await stage(`${label} activation`, signer, [activateProfile(a, ml_dsa44.sign(enrollmentMessage(a, deployment, credential.publicKey), credential.secretKey))]);
+  };
   const users = {};
   for (const [label, signer] of [['creator', creator], ['holder', holder]]) {
     const a = await deriveNativeMarketAccounts(signer.address, baseMint, quoteMint.address);
@@ -230,10 +273,8 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
     assert.equal(await tokenAmount(a.quoteUser), deposit);
     users[label] = { signer, a, credential, profile, funding: await deriveNativeFundingAccounts(a) };
   }  // The reward publisher enrolls its own ML-DSA-44 key: publication needs it as well as Ed25519.
-  const pub = { a: await deriveNativeMarketAccounts(publisher.address, baseMint, quoteMint.address), credential: ml_dsa44.keygen() };
-  await stage('publisher enrollment', publisher, [enrollProfile(pub.a, deployment, pub.credential.publicKey)]);
-  for (let row = 0; row < 4; row++) await stage(`publisher verifier row ${row + 1}`, publisher, [prepareProfile(pub.a)]);
-  await stage('publisher activation', publisher, [activateProfile(pub.a, ml_dsa44.sign(enrollmentMessage(pub.a, deployment, pub.credential.publicKey), pub.credential.secretKey))]);
+  const pub = { a: await deriveNativeMarketAccounts(publisher.address, baseMint, quoteMint.address), credential: longLivedCredential('publisher', publisher.address) };
+  await enrollLongLived('publisher', publisher, pub.a, pub.credential);
 
   const h = users.holder;
   const market = async () => decodeNativeMarket(h.a, await account(c.market));
@@ -382,10 +423,8 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
 
   // 9b. Protocol share: only the compiled treasury, only into its own active protected profile.
   await rejected('protocol claim by a non-treasury signer', creator, [claimProtocolFees(cu.a, before.protocolPaid)]);
-  const tr = { a: await deriveNativeMarketAccounts(treasury.address, baseMint, quoteMint.address), credential: ml_dsa44.keygen() };
-  await stage('treasury enrollment', treasury, [enrollProfile(tr.a, deployment, tr.credential.publicKey)]);
-  for (let row = 0; row < 4; row++) await stage(`treasury verifier row ${row + 1}`, treasury, [prepareProfile(tr.a)]);
-  await stage('treasury activation', treasury, [activateProfile(tr.a, ml_dsa44.sign(enrollmentMessage(tr.a, deployment, tr.credential.publicKey), tr.credential.secretKey))]);
+  const tr = { a: await deriveNativeMarketAccounts(treasury.address, baseMint, quoteMint.address), credential: longLivedCredential('treasury', treasury.address) };
+  await enrollLongLived('treasury', treasury, tr.a, tr.credential);
   const protocolBefore = decodeNativeRewards(tr.a, await account(c.market));
   assert.ok(protocolBefore.protocolClaimable.quote > 0n, 'trading produced a protocol share');
   await stage('protocol fee claim', treasury, [claimProtocolFees(tr.a, protocolBefore.protocolPaid)]);
@@ -437,12 +476,6 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   // Finality: the last stage reaches finalized commitment on this validator.
   await waitFor(evidence.stages.at(-1).signature, 'finalized');
   note('last stage finalized', { signature: evidence.stages.at(-1).signature });
-  if (funder) {
-    for (const who of [creator, holder, publisher, treasury]) {
-      const left = BigInt((await raw('getBalance', [who.address, { commitment: 'confirmed' }])).value) - 10_000n;
-      if (left > 0n) await stage('return leftover SOL', who, [getTransferSolInstruction({ source: who, destination: funder.address, amount: left })]);
-    }
-  }
   evidence.maxBytes = Math.max(...evidence.stages.map(s => s.bytes));
   writeFileSync(evidencePath, JSON.stringify(evidence, (_, v) => typeof v === 'bigint' ? v.toString() : v, 2));
 });
