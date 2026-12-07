@@ -3,7 +3,7 @@ import { Activity, ArrowUpRight, BookOpen, ChevronDown, Command, Compass, Copy, 
 import { Toaster, toast } from 'sonner';
 import { navigate, useApp } from './state.tsx';
 import { shortId } from './data.ts';
-import { Select } from './effects.tsx';
+import { NebulaField, Select } from './effects.tsx';
 import emblem from '../../../assets/brand/Counterflow_Brand_Kit/brand/favicon-64.png';
 import orbital from '../../../assets/brand/Counterflow_Brand_Kit/brand/logo-selected.webp';
 const TurnkeyIntegration = lazy(() => import('./turnkey.tsx'));
@@ -114,7 +114,7 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
   const navLink = (item: typeof destinations[number], parent = false) => <a key={item.route} href={item.route} aria-current={section === item.route ? 'page' : parent ? 'location' : undefined} onClick={() => setPanel(null)}><item.icon size={16} strokeWidth={2} aria-hidden="true" />{item.label}</a>;
 
   return <>
-    <div className="gradient-field" aria-hidden="true"><i /><i /><i /><i /></div>
+    <NebulaField />
     <a className="skip-link" href="#main-content">Skip to content</a>
     <header className={'topbar ' + (home ? 'marketing-topbar' : 'app-topbar')}>
       <div className="topbar-inner">

@@ -590,3 +590,7 @@ body::before { animation: atmosphere-breathe 48s ease-in-out infinite; will-chan
 .counter-seal.stage-3 .seal-intent { opacity: .25; }
 .counter-seal.stage-3 .seal-check { stroke-dashoffset: 0; }
 :root[data-theme='light'] .seal-wallet,:root[data-theme='light'] .seal-check { stroke: var(--primary); }
+
+/* Shader nebula (fallback: .gradient-field). Screen blend adds light over the supplied atmosphere; multiply in light theme. */
+.nebula-field { position: fixed; inset: 0; z-index: -1; width: 100vw; height: 100dvh; pointer-events: none; mix-blend-mode: screen; opacity: .8; }
+:root[data-theme='light'] .nebula-field { mix-blend-mode: multiply; filter: invert(1) hue-rotate(180deg); opacity: .55; }

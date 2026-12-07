@@ -76,6 +76,100 @@ export function CounterSeal({ stage = 3 }: { stage?: number }) {
   </svg>;
 }
 
+const nebulaShader = `precision mediump float;
+uniform vec2 r; uniform float t; uniform vec3 c2, c3, c4; uniform float star;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + 1.), f.x), f.y); }
+float fbm(vec2 p) { float v = 0., a = .5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+  for (int i = 0; i < 5; i++) { v += a * n(p); p = m * p; a *= .5; } return v; }
+void main() {
+  vec2 uv = gl_FragCoord.xy / r, p = (gl_FragCoord.xy - .5 * r) / r.y;
+  float T = t * .05;
+  vec2 q = vec2(fbm(p * 1.3 + vec2(0., T)), fbm(p * 1.3 + vec2(5.2, -T)));
+  vec2 w = vec2(fbm(p * 1.5 + 3. * q + vec2(1.7, 9.2) + T * 1.4), fbm(p * 1.5 + 3. * q + vec2(8.3, 2.8) - T * 1.1));
+  float f = fbm(p * 1.7 + 3. * w);
+  vec3 col = c2 * smoothstep(.25, .9, f) * 1.4;
+  col += c3 * clamp(length(q) - .45, 0., 1.) * 1.6 * f;
+  col += c4 * pow(clamp(w.x, 0., 1.), 4.) * .45;
+  float b1 = exp(-pow(p.x * .8 + p.y * .6 - sin(T * 1.7) * .7, 2.) * 10.);
+  float b2 = exp(-pow(p.x * .8 - p.y * .6 + sin(T * 1.7 + 1.3) * .7, 2.) * 10.);
+  col += c3 * (b1 + b2) * .35 * (.4 + f);
+  for (float l = 0.; l < 2.; l++) {
+    float s = l < .5 ? 70. : 130.;
+    vec2 g = p * s + vec2(t * (l < .5 ? .9 : -.45), 0.);
+    vec2 id = floor(g), c = fract(g) - .5;
+    float k = h(id);
+    if (k > .975) {
+      float d = length(c - (vec2(h(id + 1.), h(id + 2.)) - .5) * .6);
+      float tw = .55 + .45 * sin(t * (1. + k * 3.) + k * 40.);
+      col += c4 * star * smoothstep(.09, 0., d) * tw * (l < .5 ? 1. : .55);
+    }
+  }
+  col *= 1. - .6 * pow(length(uv - .5) * 1.3, 2.);
+  gl_FragColor = vec4(col, 1.);
+}`;
+
+const nebulaPalette = {
+  dark: { c2: [.10, .23, .25], c3: [.20, .40, .41], c4: [.91, .89, .84], star: 1 },
+  light: { c2: [.10, .23, .25], c3: [.20, .40, .41], c4: [.91, .89, .84], star: .35 },
+};
+
+/** Space background: a flowing nebula (domain-warped noise), two parallax star layers that twinkle,
+ *  and two light beams sweeping in opposite directions. Screen-blended over the supplied atmosphere.
+ *  Rendered at reduced resolution, at most 30 fps; one still frame for reduced motion, hidden tabs and the motion toggle. */
+export function NebulaField() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [fallback, setFallback] = useState(false);
+  useEffect(() => {
+    const canvas = ref.current;
+    const gl = canvas?.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' });
+    if (!canvas || !gl) { setFallback(true); return; }
+    const compile = (type: number, source: string) => { const shader = gl.createShader(type)!; gl.shaderSource(shader, source); gl.compileShader(shader); return shader; };
+    const program = gl.createProgram()!;
+    gl.attachShader(program, compile(gl.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0., 1.); }'));
+    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, nebulaShader));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { setFallback(true); return; }
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const attribute = gl.getAttribLocation(program, 'a');
+    gl.enableVertexAttribArray(attribute); gl.vertexAttribPointer(attribute, 2, gl.FLOAT, false, 0, 0);
+    const u = (name: string) => gl.getUniformLocation(program, name);
+    const root = document.documentElement;
+    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    const start = performance.now() - 40000;
+    let frame = 0, last = 0;
+    const palette = () => {
+      const p = root.dataset.theme === 'light' ? nebulaPalette.light : nebulaPalette.dark;
+      gl.uniform3fv(u('c2'), p.c2); gl.uniform3fv(u('c3'), p.c3); gl.uniform3fv(u('c4'), p.c4); gl.uniform1f(u('star'), p.star);
+    };
+    const resize = () => {
+      const scale = Math.min(devicePixelRatio || 1, 2) * (innerWidth > 900 ? .5 : .6);
+      canvas.width = Math.max(1, Math.round(innerWidth * scale)); canvas.height = Math.max(1, Math.round(innerHeight * scale));
+      gl.viewport(0, 0, canvas.width, canvas.height); gl.uniform2f(u('r'), canvas.width, canvas.height);
+    };
+    const render = (now: number) => { gl.uniform1f(u('t'), (now - start) / 1000); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+    const paused = () => media.matches || document.hidden || root.dataset.motion === 'paused';
+    const tick = (now: number) => {
+      if (now - last >= 33) { last = now; render(now); }
+      frame = paused() ? 0 : requestAnimationFrame(tick);
+    };
+    const sync = () => { if (paused()) { cancelAnimationFrame(frame); frame = 0; render(performance.now()); } else if (!frame) frame = requestAnimationFrame(tick); };
+    const onResize = () => { resize(); render(performance.now()); };
+    palette(); resize(); render(performance.now()); sync();
+    const observer = new MutationObserver(() => { palette(); render(performance.now()); sync(); });
+    observer.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-motion'] });
+    addEventListener('resize', onResize); document.addEventListener('visibilitychange', sync); media.addEventListener('change', sync);
+    canvas.addEventListener('webglcontextlost', () => setFallback(true));
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', sync); media.removeEventListener('change', sync); };
+  }, []);
+  return fallback
+    ? <div className="gradient-field" aria-hidden="true"><i /><i /><i /><i /></div>
+    : <canvas ref={ref} className="nebula-field" aria-hidden="true" />;
+}
+
 export function Starfield({ paused = false }: { paused?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
