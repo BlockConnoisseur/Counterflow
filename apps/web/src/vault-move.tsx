@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowDownUp, Check, ChevronDown, LoaderCircle } from 'lucide-react';
 import { formatAmount, parseAmount, SCALE } from '../../../packages/protocol/curve.ts';
+import '@fontsource-variable/geist';
+import usdcLogo from './assets/tokens/usdc.svg';
+import counterflowLogo from '../../../assets/brand/Counterflow_Brand_Kit/brand/favicon-64.png';
 import './vault.css';
 
 /** One movable asset: its wallet balance and its protected-vault balance (null when the account is missing). */
@@ -8,9 +11,17 @@ export interface VaultAsset { id: 'base' | 'quote'; symbol: string; name: string
 export type MoveDirection = 'deposit' | 'withdraw';
 export type MovePhase = 'idle' | 'signing' | 'confirming' | 'done' | 'sent';
 
-/** A token mark drawn from the symbol: no third-party logos for test assets. */
+/** Logos for known assets: USDC (a devnet `tUSDC` stands in for it) and Counterflow's own token (the supplied mark).
+ *  Any other launched token falls back to its initials until its metadata image is verified. */
+function logoFor(symbol: string) {
+  if (/^t?USDC$/i.test(symbol)) return usdcLogo;
+  if (/^CF(DEV)?$/i.test(symbol)) return counterflowLogo;
+  return null;
+}
 export function TokenMark({ symbol, tone = 'base', size = 28 }: { symbol: string; tone?: 'base' | 'quote'; size?: number }) {
-  return <span className={'token-mark ' + tone} style={{ width: size, height: size, fontSize: size * 0.36 }} aria-hidden="true">{/^t?USDC?$/i.test(symbol) ? '$' : symbol.replace(/^t(?=[A-Z])/, '').slice(0, 2)}</span>;
+  const logo = logoFor(symbol);
+  if (logo) return <img className="token-mark logo" src={logo} width={size} height={size} alt="" aria-hidden="true" decoding="async" />;
+  return <span className={'token-mark ' + tone} style={{ width: size, height: size, fontSize: size * 0.36 }} aria-hidden="true">{symbol.replace(/^t(?=[A-Z])/, '').slice(0, 2)}</span>;
 }
 
 /** Custom listbox: keyboard (arrows, Home/End, Enter, Escape), outside click, origin-aware popover. */
@@ -93,11 +104,9 @@ export function MovePane({ label, place, amount, onAmount, asset, picker, balanc
         onChange={event => { const next = event.target.value.replace(',', '.'); if (/^\d{0,12}(\.\d{0,6})?$/.test(next)) onAmount?.(next); }} />
       {picker ?? <span className="asset-static"><TokenMark symbol={asset.symbol} tone={asset.id} /><span>{asset.symbol}</span></span>}
     </div>
-    <div className="pane-bottom">
-      {editable ? <div className="quick-amounts" role="group" aria-label="Quick amounts">{([[25n, '25%'], [50n, '50%'], [100n, 'Max']] as const).map(([part, text]) =>
-        <button key={text} type="button" disabled={!balance} onClick={() => setFraction(part)}>{text}</button>)}</div>
-        : <span className="pane-after">{after === undefined || after === null ? '' : 'After: ' + formatAmount(after, 4)}</span>}
-    </div>
+    {editable ? <div className="pane-bottom"><div className="quick-amounts" role="group" aria-label="Quick amounts">{([[25n, '25%'], [50n, '50%'], [100n, 'Max']] as const).map(([part, text]) =>
+        <button key={text} type="button" disabled={!balance} onClick={() => setFraction(part)}>{text}</button>)}</div></div>
+      : after !== undefined && after !== null && <div className="pane-bottom"><span className="pane-after">After {formatAmount(after, 4)}</span></div>}
   </div>;
 }
 

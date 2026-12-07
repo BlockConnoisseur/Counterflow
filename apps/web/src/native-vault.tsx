@@ -97,7 +97,7 @@ export function NativeOperationHistory({ labels, onRefresh }: { labels: string[]
     if (!pending.length) return;
     (async () => { for (const receipt of pending) { try { await reconcileNativeReceipt(receipt.signature); } catch { /* the manual check stays available */ } } onRefresh(); })();
   }, [wallet, nativeBusy, receipts.length]);
-  return <section className="panel form-panel"><h2>Activity</h2>{!receipts.length ? <Empty title="No transactions yet">Wallet approval and preflight do not establish settlement. Submitted signatures appear here for reconciliation.</Empty> : receipts.map(receipt => <div className="reward-distribution" key={receipt.signature}><div className="section-heading"><strong>{receipt.label}</strong><Tag>{receipt.status.replaceAll('-', ' ')}</Tag></div><Address value={receipt.signature} label="transaction signature" />{receipt.slot && <p className="small muted">Slot {receipt.slot} · {receipt.status === 'finalized' ? 'Finalized' : 'Nonfinal observation'}</p>}{receipt.error && <Notice error>{receipt.error}</Notice>}{receipt.persistenceWarning && <Notice error>{receipt.persistenceWarning}</Notice>}<button className="button button-secondary" type="button" disabled={!!checking || nativeBusy} onClick={async () => { setChecking(receipt.signature); try { await reconcileNativeReceipt(receipt.signature); onRefresh(); } catch (issue) { toast.error(message(issue)); } finally { setChecking(''); } }}>{checking === receipt.signature ? 'Checking…' : 'Check signature status'}</button></div>)}</section>;
+  return <section className="panel form-panel"><h2>Activity</h2>{!receipts.length ? <Empty title="No transactions yet">Deposits and withdrawals show up here.</Empty> : receipts.map(receipt => <div className="reward-distribution" key={receipt.signature}><div className="section-heading"><strong>{receipt.label}</strong><Tag>{receipt.status.replaceAll('-', ' ')}</Tag></div><Address value={receipt.signature} label="transaction signature" />{receipt.slot && <p className="small muted">Slot {receipt.slot} · {receipt.status === 'finalized' ? 'Finalized' : 'Nonfinal observation'}</p>}{receipt.error && <Notice error>{receipt.error}</Notice>}{receipt.persistenceWarning && <Notice error>{receipt.persistenceWarning}</Notice>}<button className="button button-secondary" type="button" disabled={!!checking || nativeBusy} onClick={async () => { setChecking(receipt.signature); try { await reconcileNativeReceipt(receipt.signature); onRefresh(); } catch (issue) { toast.error(message(issue)); } finally { setChecking(''); } }}>{checking === receipt.signature ? 'Checking…' : 'Check signature status'}</button></div>)}</section>;
 }
 
 const backupKey = (owner: string) => 'cf-backup-saved:' + owner;
@@ -180,7 +180,7 @@ export function NativeVault() {
       const receipt = await executeNativeFunding(config, { state: market, amount: parsed, asset: asset.id, withdrawal: direction === 'withdraw' } satisfies NativeFundingReview, app.sendNativeInstructions);
       const confirmed = ['processed', 'confirmed', 'finalized'].includes(receipt.status);
       setDoneText(verb + ' ' + shown); setPhase(confirmed ? 'done' : 'sent'); setAmount(''); refreshData();
-      if (confirmed) toast.success(verb + ' ' + shown, { description: 'Confirmed on ' + network + '. Final after the network finalizes it.' });
+      if (confirmed) toast.success(verb + ' ' + shown, { description: 'Confirmed. It becomes final in a few seconds.' });
       else toast.info('Transfer sent', { description: 'The network has not confirmed it yet. Check Activity before trying again.' });
       setTimeout(() => setPhase(value => value === 'done' || value === 'sent' ? 'idle' : value), confirmed ? 2600 : 5000);
     } catch (issue) { setError(message(issue)); setPhase('idle'); }
@@ -212,7 +212,7 @@ export function NativeVault() {
   // Opened only to unlock: close as soon as the key is unlocked, so the next press moves tokens.
   useEffect(() => { if (setupOpen && unlockOnly.current && ready && unlocked) { unlockOnly.current = false; setSetupOpen(false); } }, [setupOpen, ready, unlocked]);
 
-  return <div className="page-wrap vault-page"><PageHeader title="Vault" description="Keep tokens where only your post-quantum key can move them." actions={<button className="button button-secondary" type="button" disabled={loading || locked} onClick={refreshData}><RefreshCw size={16} />Refresh</button>} />
+  return <div className="page-wrap vault-page"><PageHeader title="Vault" description="Only your post-quantum key can move tokens out." actions={<button className="button button-secondary" type="button" disabled={loading || locked} onClick={refreshData}><RefreshCw size={16} />Refresh</button>} />
     {(error || session.error) && <Notice error>{error || session.error}</Notice>}
     {loading && !configuration ? <Skeleton page /> : !configuration?.enabled ? <section className="panel form-panel"><Empty title="The vault is not connected to a network">No balance or protection status is shown until the site is configured with a reviewed deployment.</Empty><a className="button button-secondary" href="/protocol">Review deployment status</a></section> : <>
       <div className="vault-layout">
@@ -221,7 +221,6 @@ export function NativeVault() {
             <div className="move-tabs" role="tablist" aria-label="Direction" data-direction={direction}><span className="tab-thumb" aria-hidden="true" />
               {(['deposit', 'withdraw'] as const).map(value => <button key={value} type="button" role="tab" aria-selected={direction === value} disabled={locked} onClick={() => change(() => setDirection(value))}>{value === 'deposit' ? 'Deposit' : 'Withdraw'}</button>)}
             </div>
-            <span className="move-network">{network}</span>
           </div>
           {!asset ? <Empty title="No vault assets on this network">A reviewed market is needed before tokens can be deposited.</Empty> : <>
             <div className="move-stack">
@@ -232,15 +231,12 @@ export function NativeVault() {
                 after={parsed !== null && destination !== null ? destination + parsed : undefined} />
             </div>
             <dl className="move-facts">
-              <div><dt>Rate</dt><dd>1 : 1. This is a transfer, not a trade</dd></div>
-              <div><dt>Approval</dt><dd>Your post-quantum key, then your wallet</dd></div>
-              <div><dt>Network fee</dt><dd>Paid in SOL by your wallet</dd></div>
+              <div><dt>Rate</dt><dd>1 : 1</dd></div>
+              <div><dt>Network fee</dt><dd>Paid in SOL</dd></div>
             </dl>
           </>}
           <MoveButton phase={phase} label={button.label} blocked={button.blocked} doneLabel={doneText} onPress={button.press} />
-          {phase === 'confirming' && <p className="move-hint" role="status">Confirmed is not final. Activity shows when it finalizes.</p>}
-          {wallet && !canProtect && <p className="move-hint">Use a wallet that supports version 1 transactions on {network}. Ledger and other hardware wallets cannot sign them.</p>}
-          {!wallet && <p className="move-hint">Your wallet pays network fees. Your post-quantum key, kept in this browser, is what moves tokens out of the vault.</p>}
+          {wallet && !canProtect && <p className="move-hint">This wallet can't sign protected transfers. Try another wallet.</p>}
         </section>
         {wallet && <NativeOperationHistory labels={['Vault ', 'Protected native ']} onRefresh={refreshData} />}</div>
 
@@ -248,7 +244,7 @@ export function NativeVault() {
           <div className="region-head"><h2>Protection</h2><Tag tone={ready ? 'good' : 'neutral'}>{ready ? (unlocked ? 'On · key unlocked' : 'On · key locked') : 'Not set up'}</Tag></div>
           <ol className="protect-steps">{steps.map((step, index) => <li key={step.title} className={step.done ? 'done' : index === current ? 'current' : ''}>
             <span className="step-dot" aria-hidden="true">{step.done ? <Check size={13} /> : index + 1}</span>
-            <span className="step-text"><strong>{step.title}</strong><span>{step.detail}</span></span>
+            <span className="step-text"><strong>{step.title}</strong></span>
             <span className="sr-only">{step.done ? 'Done' : index === current ? 'Next' : 'Not started'}</span>
           </li>)}</ol>
           {!ready && <button className="button button-primary" type="button" disabled={!canProtect || locked} onClick={() => setSetupOpen(true)}>{current === 0 && !hasKey ? 'Start setup' : 'Continue setup'}</button>}
