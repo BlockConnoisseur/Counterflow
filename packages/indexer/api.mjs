@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { address } from '@solana/kit';
 import { VAULT_PROGRAM } from '../solana/native-market.ts';
-import { holdingsView, json, marketView } from './projector.mjs';
+import { holdingsView, json, marketView, pendingGovernance } from './projector.mjs';
 import { publishedProof } from './rewards.mjs';
 
 function candleRows(trades, interval) {
@@ -95,6 +95,9 @@ export function createNativeApi({ store = null, ingester = null, rateLimit = nul
             }
           }
         }
+      } else if (route[0] === 'governance') {
+        // Program upgrades wait out an on-chain timelock; this is how users see them coming.
+        data = route[1] === 'pending' ? pendingGovernance(state) : !route[1] ? json(state.governance ?? []) : undefined;
       } else if (route[0] === 'wallets' && route[2] === 'holdings') data = holdingsView(state, { owner: address(route[1]) });
       else if (route[0] === 'creators' && route[1]) {
         const owner = address(route[1]); data = { owner, markets: Object.values(state.markets).filter(m => m.creator === owner).map(m => marketView(m, state)), claims: json(state.claims.filter(c => c.kind === 'creator-claim' && c.owner === owner)) };

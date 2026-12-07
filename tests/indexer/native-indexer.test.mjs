@@ -203,3 +203,20 @@ test('second and minute candles preserve trades and aggregate on UTC boundaries'
     assert.ok(data.every(row => row.time % interval === 0));
   }
 });
+
+test('creator attestations and governance events are decoded strictly', async () => {
+  const { encodedEvent } = await import('./fixtures.mjs');
+  const { HOOK_PROGRAM } = await import('../../packages/solana/native-market.ts');
+  const wrap = line => nativeEvents([`Program ${VAULT_PROGRAM} invoke [1]`, line, `Program ${VAULT_PROGRAM} success`]);
+  const market = '5oEzAP4izB65uRm2yDAEf9oALGwHpWkDfyKb8zBY3euC', creator = '5sAHJgXjaUPK3X1YQWV9x2ZvaS9VVaS3ENzFCNE8nzDu';
+  const epoch = Buffer.alloc(4); epoch.writeUInt32LE(2);
+  const [attest] = wrap(encodedEvent('CF_ATTEST_1', market, creator, epoch));
+  assert.deepEqual({ kind: attest.kind, market: attest.market, owner: attest.owner, keyEpoch: attest.keyEpoch }, { kind: 'attest', market, owner: creator, keyEpoch: 2 });
+  assert.throws(() => wrap(encodedEvent('CF_ATTEST_1', market, creator, Buffer.alloc(3))), /Malformed/);
+  const hash = Buffer.alloc(32, 7), due = Buffer.alloc(8); due.writeBigUInt64LE(500n);
+  const [proposed] = wrap(encodedEvent('CF_UPGRADE_PROPOSED', Buffer.of(1), HOOK_PROGRAM, creator, hash, due));
+  assert.equal(proposed.status, 'proposed'); assert.equal(proposed.action, 'upgrade'); assert.equal(proposed.dueSlot, 500n);
+  const [executed] = wrap(encodedEvent('CF_UPGRADE_EXECUTED', Buffer.of(3), HOOK_PROGRAM, HOOK_PROGRAM, Buffer.alloc(32)));
+  assert.equal(executed.action, 'finalize');
+  assert.throws(() => wrap(encodedEvent('CF_UPGRADE_PROPOSED', Buffer.of(2), HOOK_PROGRAM, creator, hash, due)), /Malformed/);
+});

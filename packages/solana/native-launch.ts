@@ -1,9 +1,9 @@
-import { address, getProgramDerivedAddress, type Address } from '@solana/kit';
+import { address, getAddressDecoder, getProgramDerivedAddress, type Address, type ReadonlyUint8Array } from '@solana/kit';
 import {
   HOOK_PROGRAM, SYSTEM_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, VAULT_PROGRAM,
   deriveNativeMarketAccounts,
 } from './native-market.ts';
-import { ix, join, publicKey, ro, rw, signer, utf8 } from './native-wire.ts';
+import { integerBytes, ix, join, publicKey, ro, rw, signer, utf8 } from './native-wire.ts';
 
 export type NativeLaunchInput = {
   creator: Address;
@@ -38,4 +38,38 @@ export async function buildNativeLaunch(input: NativeLaunchInput) {
     ro(SYSTEM_PROGRAM), ro(address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')),
   ], join(nonce, lengths, nameBytes, symbolBytes, uriBytes));
   return { accounts, instruction };
+}
+
+/**
+ * Post-quantum creator attestation. Launching needs only the creator's Ed25519 signature, so a
+ * forged signature could launch in a creator's name. Only this ML-DSA proof, made from the creator's
+ * active profile, lets an interface show the creator as verified.
+ */
+export const creatorAttestationAddress = async (market: Address) =>
+  (await getProgramDerivedAddress({ programAddress: VAULT_PROGRAM, seeds: [utf8('cf-attest'), publicKey(market)] }))[0];
+const creatorProfile = async (creator: Address) =>
+  (await getProgramDerivedAddress({ programAddress: VAULT_PROGRAM, seeds: [utf8('cf-profile'), publicKey(creator)] }))[0];
+
+export async function attestationSigningBytes(creator: Address, market: Address, mint: Address, profile: { deployment: Uint8Array; epoch: bigint }) {
+  if (profile.deployment.length !== 32) throw new Error('Invalid attestation profile.');
+  return join(utf8('counterflow.attest'), Uint8Array.of(1), profile.deployment, publicKey(VAULT_PROGRAM), publicKey(creator),
+    publicKey(await creatorProfile(creator)), publicKey(market), publicKey(mint), integerBytes(profile.epoch, 4));
+}
+
+export async function attestLaunch(creator: Address, market: Address, proof: Uint8Array) {
+  if (proof.length !== 2420) throw new Error('Creator attestation requires the creator ML-DSA-44 signature.');
+  return ix(VAULT_PROGRAM, 'CFATTST1', [signer(creator), ro(await creatorProfile(creator)), rw(market),
+    rw(await creatorAttestationAddress(market)), ro(SYSTEM_PROGRAM)], proof);
+}
+
+/** Returns the attested creator, or null when the account is absent. Anything malformed is an error. */
+export async function decodeCreatorAttestation(market: Address, account: { address: Address; programAddress: Address; data: ReadonlyUint8Array } | null) {
+  if (!account) return null;
+  const d = account.data;
+  if (account.address !== await creatorAttestationAddress(market) || account.programAddress !== VAULT_PROGRAM || d.length !== 76 ||
+    new TextDecoder().decode(d.slice(0, 8)) !== 'CFATT001' || getAddressDecoder().decode(Uint8Array.from(d.slice(8, 40))) !== market) {
+    throw new Error('Invalid creator attestation account.');
+  }
+  return { creator: getAddressDecoder().decode(Uint8Array.from(d.slice(40, 72))),
+    keyEpoch: new DataView(d.buffer, d.byteOffset, d.byteLength).getUint32(72, true) };
 }

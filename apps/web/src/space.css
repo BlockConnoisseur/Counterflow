@@ -545,3 +545,7 @@ dialog::backdrop { background: color-mix(in srgb,var(--canvas) 75%,transparent);
 .chart-context-menu button:hover { background: var(--surface-2); }
 .chart-context-menu button:disabled { opacity: .4; }
 .ohlc strong { white-space: nowrap; font-weight: 500; }
+
+/* Pending program upgrades (Security tab) */
+.upgrade-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.upgrade-list li { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

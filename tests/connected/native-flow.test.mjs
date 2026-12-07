@@ -23,14 +23,13 @@ import {
   HOOK_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, VAULT_PROGRAM, activateProfile, buildNativeOrder, buildNativeTransfer,
   decodeActiveProfile, decodeNativeMarket, enrollProfile, enrollmentMessage, graduateMarket, prepareProfile,
 } from '../../packages/solana/native-market.ts';
-import { buildNativeLaunch } from '../../packages/solana/native-launch.ts';
+import { attestLaunch, attestationSigningBytes, buildNativeLaunch, creatorAttestationAddress, decodeCreatorAttestation } from '../../packages/solana/native-launch.ts';
 import { buildNativeQuoteWithdrawal, deriveNativeFundingAccounts, depositNativeQuote, prepareVaultTokenAccounts } from '../../packages/solana/native-funding.ts';
 import {
   claimCreatorRewards, claimHolderRewards, claimProtocolFees, decodeHolderClaim, decodeNativeRewards, decodeRewardEpoch,
   deriveHolderClaim, deriveRewardEpoch, holderRewardLeaf, publishRewardEpoch, rewardEpochSigningBytes, rewardEpochTerms, rewardNode, verifyHolderProof,
 } from '../../packages/solana/native-rewards.ts';
 import { deriveNativeMarketAccounts } from '../../packages/solana/native-market.ts';
-import { UpgradeAction, decodeUpgradeProposal, executeUpgrade, governedBufferHash, programDataAddress, proposeUpgrade, upgradeAuthority, upgradeProposalAddress, upgradeSigningBytes } from '../../packages/solana/native-governance.ts';
 import { LOCAL_CHAIN, chainForGenesis, compileNativeV1, signNativeLocalTransaction } from '../../packages/solana/native-transaction.ts';
 import { createLocalNativeRpc } from '../../packages/solana/local-rpc.ts';
 
@@ -110,11 +109,7 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
     ? [createKeyPairSignerFromPrivateKeyBytes(seeds[0], true), createKeyPairSignerFromPrivateKeyBytes(seeds[1], true), generateKeyPairSigner()]
     : [generateKeyPairSigner(), generateKeyPairSigner(), generateKeyPairSigner()]);
   const funder = funderPath && await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(funderPath, 'utf8'))));
-  // Governance runs when the harness supplies the compiled governor and a buffer owned by the governance PDA.
-  const governor = process.env.COUNTERFLOW_GOVERNOR_KEYPAIR && await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(process.env.COUNTERFLOW_GOVERNOR_KEYPAIR, 'utf8'))));
-  const upgradeBuffer = process.env.COUNTERFLOW_UPGRADE_BUFFER;
-  assert.equal(!governor, !upgradeBuffer, 'set COUNTERFLOW_GOVERNOR_KEYPAIR and COUNTERFLOW_UPGRADE_BUFFER together');
-  const participants = [creator, holder, publisher, treasury, ...(governor ? [governor] : [])];
+  const participants = [creator, holder, publisher, treasury];
   if (!funder) for (const who of participants) {
     const signature = await raw('requestAirdrop', [who.address, 20_000_000_000, { commitment: 'confirmed' }]);
     for (let i = 0; i < 60 && !(await raw('getSignatureStatuses', [[signature]])).value[0]?.confirmationStatus; i++) await sleep(500);
@@ -284,6 +279,20 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
     await stage(`${label} quote deposit`, signer, [await depositNativeQuote(a, deposit)]);
     assert.equal(await tokenAmount(a.quoteUser), deposit);
     users[label] = { signer, a, credential, profile, funding: await deriveNativeFundingAccounts(a) };
+  }
+  // Creator attestation: the launch needed only Ed25519; the verified-creator mark needs the creator's ML-DSA key.
+  {
+    const cr = users.creator, crProfile = await cr.profile();
+    const attestBytes = await attestationSigningBytes(creator.address, c.market, baseMint, crProfile);
+    await rejected('creator attestation with a forged ML-DSA proof (valid Ed25519)', creator,
+      [await attestLaunch(creator.address, c.market, ml_dsa44.sign(attestBytes, ml_dsa44.keygen().secretKey))], 6);
+    const holderBytes = await attestationSigningBytes(holder.address, c.market, baseMint, await users.holder.profile());
+    await rejected('attestation by someone other than the recorded creator', holder,
+      [await attestLaunch(holder.address, c.market, ml_dsa44.sign(holderBytes, users.holder.credential.secretKey))]);
+    await stage('creator attestation (ML-DSA)', creator, [await attestLaunch(creator.address, c.market, ml_dsa44.sign(attestBytes, cr.credential.secretKey))]);
+    const attested = await decodeCreatorAttestation(c.market, await rpc.account(await creatorAttestationAddress(c.market)));
+    assert.equal(attested?.creator, creator.address);
+    note('creator attested with ML-DSA', { market: c.market, keyEpoch: attested.keyEpoch });
   }  // The reward publisher enrolls its own ML-DSA-44 key: publication needs it as well as Ed25519.
   const pub = { a: await deriveNativeMarketAccounts(publisher.address, baseMint, quoteMint.address), credential: longLivedCredential('publisher', publisher.address) };
   await enrollLongLived('publisher', publisher, pub.a, pub.credential);
@@ -484,42 +493,6 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   const alloc = allocateFees(s.fees);
   note('reconciled', { quoteVault: String(await tokenAmount(c.quoteVault)), ammQuote: String(s.ammQuote), quoteFees: String(s.fees),
     protocolQuote: String(alloc.protocol), protocolPaid: String(final.protocolPaid.quote), creatorPaid: String(final.creatorPaid.quote), holderPaid: String(final.holderPaid.quote) });
-
-  // Governance: the upgrade authority of a Counterflow program is the vault PDA, which signs only
-  // for a proposal approved by the governor's ML-DSA key and only after the timelock.
-  if (governor) {
-    const gov = { a: await deriveNativeMarketAccounts(governor.address, baseMint, quoteMint.address), credential: longLivedCredential('governor', governor.address) };
-    await enrollLongLived('governor', governor, gov.a, gov.credential);
-    const target = HOOK_PROGRAM, buffer = upgradeBuffer;
-    const programData = await programDataAddress(target);
-    const authorityBytes = Buffer.from((await account(programData)).data).subarray(13, 45);
-    assert.equal(getAddressDecoder().decode(authorityBytes), await upgradeAuthority(), 'hook upgrade authority is the governance PDA');
-    const deployedSlot = Buffer.from((await account(programData)).data).readBigUInt64LE(4);
-    const hash = await governedBufferHash(await account(buffer));
-    const govProfile = decodeActiveProfile(gov.a, await account(gov.a.profile));
-    const intent = await upgradeSigningBytes(governor.address, govProfile, UpgradeAction.Upgrade, target, buffer, hash);
-    await rejected('upgrade proposal with a forged ML-DSA proof (valid Ed25519)', governor,
-      [await proposeUpgrade(governor.address, UpgradeAction.Upgrade, target, buffer, ml_dsa44.sign(intent, ml_dsa44.keygen().secretKey))], 6);
-    await rejected('upgrade proposal by a non-governor signer', creator,
-      [await proposeUpgrade(creator.address, UpgradeAction.Upgrade, target, buffer, ml_dsa44.sign(intent, gov.credential.secretKey))]);
-    const otherTarget = await upgradeSigningBytes(governor.address, govProfile, UpgradeAction.Finalize, target, target, new Uint8Array(32));
-    await rejected('governor proof for one action reused for another', governor,
-      [await proposeUpgrade(governor.address, UpgradeAction.Upgrade, target, buffer, ml_dsa44.sign(otherTarget, gov.credential.secretKey))], 6);
-    await stage('governed upgrade proposal (ML-DSA)', governor, [await proposeUpgrade(governor.address, UpgradeAction.Upgrade, target, buffer, ml_dsa44.sign(intent, gov.credential.secretKey))]);
-    const proposal = decodeUpgradeProposal(await account(await upgradeProposalAddress(target, buffer)));
-    assert.deepEqual(proposal.bufferHash, hash);
-    assert.equal(decodeActiveProfile(gov.a, await account(gov.a.profile)).nonce, govProfile.nonce + 1n, 'governance consumes the profile nonce');
-    await rejected('upgrade execution before the timelock', holder, [await executeUpgrade(holder.address, governor.address, target, buffer)], 130);
-    note('upgrade proposal recorded', { dueSlot: String(proposal.dueSlot), bufferHash: hex(hash) });
-    while ((await slot()) < proposal.dueSlot) await sleep(1000);
-    // Permissionless: any account can execute a due proposal; only the approved bytes can land.
-    await stage('governed upgrade execution (permissionless)', holder, [await executeUpgrade(holder.address, governor.address, target, buffer)]);
-    const upgradedSlot = Buffer.from((await account(programData)).data).readBigUInt64LE(4);
-    assert.ok(upgradedSlot > deployedSlot, 'program data records the new deployment slot');
-    assert.equal(await rpc.account(buffer), null, 'the loader consumed the approved buffer');
-    assert.equal(await rpc.account(await upgradeProposalAddress(target, buffer)), null, 'the executed proposal is closed');
-    note('governed upgrade executed', { target, deployedSlot: String(deployedSlot), upgradedSlot: String(upgradedSlot) });
-  }
 
   // Finality: the last stage reaches finalized commitment on this validator.
   await waitFor(evidence.stages.at(-1).signature, 'finalized');

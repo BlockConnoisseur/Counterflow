@@ -116,3 +116,44 @@ pub(super) fn initialize(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramRe
         creator.key.as_ref(), meta.nonce, meta.name.as_bytes(), meta.symbol.as_bytes(), meta.uri.as_bytes()]);
     Ok(())
 }
+
+pub const ATTEST_SEED: &[u8] = b"cf-attest";
+const ATTEST_DOMAIN: &[u8; 8] = b"CFATT001";
+const ATTEST_LEN: usize = 8 + 32 + 32 + 4;
+
+/// Accounts: [creator (signer, w), creator profile, market (w), attestation (w), system].
+/// Args: ML-DSA proof (`counterflow.attest`). One attestation per market, by its recorded creator.
+pub(super) fn attest(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResult {
+    let [creator, profile, market_account, attestation, system] = accounts else { return Err(ProgramError::NotEnoughAccountKeys); };
+    if args.len() != counterflow_authorization::SIGNATURE_BYTES { return Err(ProgramError::InvalidInstructionData); }
+    let state = market::Market::load(market_account)?;
+    if creator.key != &state.creator { return Err(ProgramError::IllegalOwner); }
+    super::check_profile_identity(creator, profile)?;
+    let key_epoch = {
+        let active = profile.try_borrow_data()?;
+        super::check_active_profile(&active, &creator.key.to_bytes())?;
+        let key_epoch = super::profile_epoch(&active);
+        counterflow_authorization::AttestIntent {
+            deployment: active[40..72].try_into().map_err(|_| ProgramError::InvalidAccountData)?,
+            program: VAULT_ID.to_bytes(),
+            creator: creator.key.to_bytes(),
+            profile: profile.key.to_bytes(),
+            market: market_account.key.to_bytes(),
+            mint: state.base_mint.to_bytes(),
+            key_epoch,
+        }
+        .verify(&active[super::KEY_END..], args)
+        .map_err(super::proof_error)?;
+        key_epoch
+    };
+    let (expected, bump) = Pubkey::find_program_address(&[ATTEST_SEED, market_account.key.as_ref()], &VAULT_ID);
+    if attestation.key != &expected { return Err(ProgramError::InvalidSeeds); }
+    create_pda(creator, attestation, system, &VAULT_ID, ATTEST_LEN, &[ATTEST_SEED, market_account.key.as_ref(), &[bump]])?;
+    let mut data = attestation.try_borrow_mut_data()?;
+    data[..8].copy_from_slice(ATTEST_DOMAIN);
+    data[8..40].copy_from_slice(market_account.key.as_ref());
+    data[40..72].copy_from_slice(creator.key.as_ref());
+    data[72..76].copy_from_slice(&key_epoch.to_le_bytes());
+    sol_log_data(&[b"CF_ATTEST_1", market_account.key.as_ref(), creator.key.as_ref(), &key_epoch.to_le_bytes()]);
+    Ok(())
+}

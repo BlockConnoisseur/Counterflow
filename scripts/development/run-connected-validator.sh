@@ -5,7 +5,7 @@
 #    (never the public fixture) and the transfer hook, both SBPFv3 with locked dependencies.
 # 3. Starts a loopback-only solana-test-validator with both ELFs at their program IDs; the hook is
 #    upgradeable only through vault governance (ML-DSA proposal, timelock, exact buffer).
-# 4. Runs tests/connected/native-flow.test.mjs and writes evidence under target/connected/.
+# 4. Runs the native flow, the finalized indexer check, then the governed upgrade; evidence goes to target/connected/.
 set -euo pipefail
 
 AGAVE_VERSION="${AGAVE_VERSION:-v4.3.2}"
@@ -90,4 +90,7 @@ export COUNTERFLOW_RPC="$rpc" COUNTERFLOW_PUBLISHER_KEYPAIR="$publisher" COUNTER
 node --test --test-reporter=spec tests/connected/native-flow.test.mjs 2>&1 | tee "$run/connected.log"
 [[ "${PIPESTATUS[0]}" -eq 0 ]] || exit 1
 node --test --test-reporter=spec tests/connected/indexer.test.mjs 2>&1 | tee -a "$run/connected.log"
+[[ "${PIPESTATUS[0]}" -eq 0 ]] || exit 1
+# Last: a governed upgrade changes program code, which ends the indexer's archive range.
+COUNTERFLOW_GOVERNANCE_EVIDENCE="$run/governance.json" node --test --test-reporter=spec tests/connected/governance.test.mjs 2>&1 | tee -a "$run/connected.log"
 exit "${PIPESTATUS[0]}"

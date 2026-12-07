@@ -8,7 +8,7 @@ import { Address, Empty, Notice } from './ui.tsx';
 import { Skeleton } from './effects.tsx';
 import { PriceChart } from './markets.tsx';
 import { NativeTrade } from './native-trade.tsx';
-import { indexedAmount, useNativeData, type IndexedCandle, type IndexedHolding, type IndexedMarket, type IndexedTrade } from './native-data.ts';
+import { indexedAmount, useNativeData, type IndexedCandle, type IndexedHolding, type IndexedMarket, type IndexedTrade, type PendingUpgrade } from './native-data.ts';
 import { NativeSource as Source, nativeMarketStages as stages, nativeTokenSymbol as tokenSymbol, nativeQuoteSymbol as quoteSymbol } from './native-source.tsx';
 
 function MarketActivity({ market }: { market: string }) {
@@ -37,7 +37,7 @@ export function NativeTerminal({ id }: { id: string }) {
     <Source {...feed} />
     <div className="terminal-grid"><div className="terminal-main">{candles.loading ? <section className="panel chart-panel"><Skeleton rows={5} /></section> : <PriceChart supply={market ? Number(market.supply) / 1e6 : undefined} quote={market ? quoteSymbol(market) : "quote"} source="Finalized native candles" sample={false} data={chart} range={range} onRange={setRange} unavailable={!chart.length} />}{candles.error && <Notice error>{candles.error}</Notice>}
       <section className="panel terminal-details"><nav className="tabs" aria-label="Market details">{['Activity', 'Holders', 'Market details', 'Security'].map(item => <button type="button" key={item} className={tab === item ? 'active' : ''} aria-pressed={tab === item} onClick={() => setTab(item)}>{item}</button>)}</nav>
-        {tab === 'Activity' ? <MarketActivity market={id} /> : tab === 'Holders' ? <MarketHolders market={id} /> : tab === 'Security' ? <div className="padded"><h3>Independent vault authorization</h3><p>Native protected trades require the enrolled credential as well as the wallet signature. Funds held outside the protected profile do not receive that protection.</p><a className="text-link" href="/vault">Manage vault</a></div> : market ? <dl className="quote-details padded"><div><dt>Base mint</dt><dd><Address value={market.baseMint} /></dd></div><div><dt>Quote mint</dt><dd><Address value={market.quoteMint} /></dd></div><div><dt>Creator</dt><dd><Address value={market.creator} /></dd></div><div><dt>Trading fee</dt><dd>1.5%</dd></div><div><dt>Creator / holders / protocol</dt><dd>0.3% / 0.6% / 0.6%</dd></div></dl> : <Empty title="Market details unavailable">Wait for the finalized creation record.</Empty>}
+        {tab === 'Activity' ? <MarketActivity market={id} /> : tab === 'Holders' ? <MarketHolders market={id} /> : tab === 'Security' ? <div className="padded"><h3>Independent vault authorization</h3><p>Native protected trades require the enrolled credential as well as the wallet signature. Funds held outside the protected profile do not receive that protection.</p><PendingUpgrades /><a className="text-link" href="/vault">Manage vault</a></div> : market ? <dl className="quote-details padded"><div><dt>Base mint</dt><dd><Address value={market.baseMint} /></dd></div><div><dt>Quote mint</dt><dd><Address value={market.quoteMint} /></dd></div><div><dt>Creator</dt><dd><Address value={market.creator} /></dd></div><div><dt>Creator verification</dt><dd>{market.creatorVerified ? "Verified with the creator's post-quantum key" : 'Not verified. A launch signature alone does not prove who the creator is.'}</dd></div><div><dt>Trading fee</dt><dd>1.5%</dd></div><div><dt>Creator / holders / protocol</dt><dd>0.3% / 0.6% / 0.6%</dd></div></dl> : <Empty title="Market details unavailable">Wait for the finalized creation record.</Empty>}
       </section></div>
       {market ? <NativeTrade baseMint={address(market.baseMint)} quoteMint={address(market.quoteMint)} symbol={tokenSymbol(market)} quoteSymbol={quoteSymbol(market)} /> : <aside className="panel trade-ticket"><Empty title="Market is not indexed">Trading requires a verified market account. Check the indexer before continuing.</Empty></aside>}
     </div>
@@ -51,4 +51,14 @@ function WalletPositions({ owner }: { owner: string }) {
   const feed = useNativeData<IndexedHolding[]>('/wallets/' + owner + '/holdings?limit=200');
   const rows = Array.isArray(feed.data?.data) ? feed.data.data : [];
   return <section className="panel"><div className="region-head padded"><h2>Native positions</h2><a href="/rewards" className="text-link">Holder rewards</a></div><Source {...feed} />{feed.loading ? <Skeleton rows={4} /> : rows.length ? <div className="table-frame"><table><thead><tr><th>Token</th><th>Balance</th><th>Custody</th><th>Market</th></tr></thead><tbody>{rows.map(row => <tr key={row.mint + row.custody}><td><Address value={row.mint} label="mint" /></td><td>{indexedAmount(row.balance, row.decimals)}</td><td>{row.custody}</td><td><a className="text-link" href={'/markets/native-' + row.market}>Open terminal</a></td></tr>)}</tbody></table></div> : <Empty title="No native positions yet">Finalized native token holdings will appear here. Pending transactions are tracked separately in your receipts.</Empty>}</section>;
+}
+
+function PendingUpgrades() {
+  const feed = useNativeData<PendingUpgrade[]>('/governance/pending');
+  const rows = Array.isArray(feed.data?.data) ? feed.data.data : [];
+  return <><h3>Program upgrades</h3>
+    <p>Program changes need the governor's post-quantum approval and wait a public delay before anyone can apply them. Pending changes are listed here so you can withdraw first.</p>
+    {feed.loading ? <Skeleton rows={2} /> : feed.error ? <p className="muted">Upgrade status is unavailable: {feed.error}</p> : rows.length === 0 ? <p className="muted">No pending program upgrades in the indexed history.</p> :
+      <ul className="upgrade-list">{rows.map(row => <li key={row.signature}><strong>{row.action === 'finalize' ? 'Make permanent' : 'Upgrade'}</strong> <Address value={row.target} label="program" /> · applies after slot {row.dueSlot} · code hash {row.bufferHash.slice(0, 16)}…</li>)}</ul>}
+  </>;
 }

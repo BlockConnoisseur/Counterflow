@@ -423,6 +423,43 @@ impl EpochIntent<'_> {
     }
 }
 
+const ATTEST_DOMAIN: &[u8] = b"counterflow.attest";
+const ATTEST_LEN: usize = ATTEST_DOMAIN.len() + 1 + 6 * 32 + 4;
+
+/// A creator's post-quantum attestation of a launch. Launching needs only the creator's
+/// Ed25519 signature, so a quantum attacker could launch in a creator's name. It could not
+/// produce this ML-DSA proof, which is what interfaces show as a verified creator.
+pub struct AttestIntent {
+    pub deployment: Id,
+    pub program: Id,
+    pub creator: Id,
+    pub profile: Id,
+    pub market: Id,
+    pub mint: Id,
+    pub key_epoch: u32,
+}
+
+impl AttestIntent {
+    pub fn signing_bytes(&self) -> [u8; ATTEST_LEN] {
+        let mut bytes = [0; ATTEST_LEN];
+        bytes[..ATTEST_DOMAIN.len()].copy_from_slice(ATTEST_DOMAIN);
+        bytes[ATTEST_DOMAIN.len()] = SCHEMA;
+        let rest = &mut bytes[ATTEST_DOMAIN.len() + 1..];
+        let (ids, rest) = rest.split_at_mut(6 * 32);
+        for (field, value) in ids.chunks_exact_mut(32).zip([
+            self.deployment, self.program, self.creator, self.profile, self.market, self.mint,
+        ]) {
+            field.copy_from_slice(&value);
+        }
+        rest.copy_from_slice(&self.key_epoch.to_le_bytes());
+        bytes
+    }
+
+    pub fn verify(&self, prepared: &[u8], proof: &[u8]) -> Result<(), AuthorizationError> {
+        verify_prepared_bytes(prepared, &self.signing_bytes(), proof)
+    }
+}
+
 const UPGRADE_DOMAIN: &[u8] = b"counterflow.upgrade";
 const UPGRADE_LEN: usize = UPGRADE_DOMAIN.len() + 2 + 7 * 32 + 4 + 8;
 

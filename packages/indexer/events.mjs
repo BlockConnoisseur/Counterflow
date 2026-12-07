@@ -17,7 +17,17 @@ function fields(line) {
 }
 function decode(parts) {
   const tag = parts[0].toString('utf8');
-  const lengths = { CF_SWAP_2: 11, CF_MIGRATE_1: 5, CF_CREATOR_1: 5, CF_PROTOCOL_1: 5, CF_HOLDER_1: 6, CF_EPOCH_1: 4, CF_LAUNCH_1: 9, CF_QUOTE_DEPOSIT_1: 8, CF_QUOTE_WITHDRAW_1: 8 };
+  // Governance is not a market event: it is recorded separately so pending upgrades stay visible.
+  const governance = { CF_UPGRADE_PROPOSED: 6, CF_UPGRADE_CANCELLED: 3, CF_UPGRADE_EXECUTED: 5 };
+  if (tag in governance) {
+    if (parts.length !== governance[tag]) throw new Error(`Malformed ${tag} event.`);
+    if (tag === 'CF_UPGRADE_CANCELLED') return { kind: 'governance', status: 'cancelled', target: key(parts[1]), buffer: key(parts[2]) };
+    if (parts[1].length !== 1 || ![1, 3].includes(parts[1][0]) || parts[4].length !== 32) throw new Error(`Malformed ${tag} event.`);
+    const action = parts[1][0] === 1 ? 'upgrade' : 'finalize';
+    if (tag === 'CF_UPGRADE_EXECUTED') return { kind: 'governance', status: 'executed', action, target: key(parts[2]), buffer: key(parts[3]), bufferHash: parts[4].toString('hex') };
+    return { kind: 'governance', status: 'proposed', action, target: key(parts[2]), buffer: key(parts[3]), bufferHash: parts[4].toString('hex'), dueSlot: number(parts[5]) };
+  }
+  const lengths = { CF_ATTEST_1: 4, CF_SWAP_2: 11, CF_MIGRATE_1: 5, CF_CREATOR_1: 5, CF_PROTOCOL_1: 5, CF_HOLDER_1: 6, CF_EPOCH_1: 4, CF_LAUNCH_1: 9, CF_QUOTE_DEPOSIT_1: 8, CF_QUOTE_WITHDRAW_1: 8 };
   if (!(tag in lengths)) {
     if (['CF_KEY_ROTATED_1', 'CF_RECOVERY_CONFIG_1', 'CF_RECOVERY_REQUEST_1', 'CF_RECOVERY_VETOED_1', 'CF_RECOVERY_FINALIZED_1', 'CF_RECOVERY_CLEARED_1'].includes(tag)) return null;
     throw new Error(`Unknown native event schema ${tag}.`);
@@ -31,6 +41,10 @@ function decode(parts) {
     return { kind: 'trade', market, owner: key(parts[2]), operation: parts[3][0], input: number(parts[4]), output: number(parts[5]), fee: number(parts[6]), nonce: number(parts[7]), allocation: { creator: number(parts[8]), holders: number(parts[9]), protocol: number(parts[10]) } };
   }
   if (tag === 'CF_MIGRATE_1') return { kind: 'graduation', market, base: number(parts[2]), quote: number(parts[3]), surplus: number(parts[4]) };
+  if (tag === 'CF_ATTEST_1') {
+    if (parts[3].length !== 4) throw new Error('Malformed creator attestation event.');
+    return { kind: 'attest', market, owner: key(parts[2]), keyEpoch: parts[3].readUInt32LE(0) };
+  }
   if (tag === 'CF_CREATOR_1') return { kind: 'creator-claim', market, owner: key(parts[2]), quote: number(parts[3]), base: number(parts[4]) };
   if (tag === 'CF_PROTOCOL_1') return { kind: 'protocol-claim', market, owner: key(parts[2]), quote: number(parts[3]), base: number(parts[4]) };
   if (tag === 'CF_HOLDER_1') return { kind: 'holder-claim', market, epoch: key(parts[2]), owner: key(parts[3]), quote: number(parts[4]), base: number(parts[5]) };

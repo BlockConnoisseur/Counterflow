@@ -9,7 +9,7 @@ import { digest, integer } from './source.mjs';
 
 export const json = value => JSON.parse(JSON.stringify(value, (_, v) => typeof v === 'bigint' ? String(v) : v));
 export function initialProjection(config) {
-  return { markets: {}, profiles: {}, tokens: {}, trades: [], claims: [], epochs: [], custodyTransfers: [], changes: [], signatures: {},
+  return { markets: {}, profiles: {}, tokens: {}, trades: [], claims: [], epochs: [], custodyTransfers: [], changes: [], signatures: {}, governance: [],
     lastSlot: config.anchor.slot, lastHash: config.anchor.blockhash, blockHashes: {}, transactions: 0, failedTransactions: 0,
     rewardPublisher: config.deployment?.rewardPublisher ?? REWARD_PUBLISHER,
     protocolTreasury: config.deployment?.protocolTreasury ?? PROTOCOL_TREASURY };
@@ -54,11 +54,30 @@ async function launch(state, event, slot, signature, config) {
   state.tokens[event.baseVault] = { account: event.baseVault, mint: event.baseMint, authority: event.market, balance: SUPPLY, decimals: 6, program: TOKEN_2022_PROGRAM };
   record.initialHoldings = [attribute(state, record, state.tokens[event.baseVault])];
 }
+function governanceProjection(state, event, context) {
+  const record = { ...event, signature: context.signature, slot: String(context.slot), logIndex: event.logIndex, timestamp: context.timestamp, commitment: 'finalized' };
+  delete record.kind;
+  if (event.status !== 'proposed') {
+    const open = state.governance.findLast(g => g.status === 'proposed' && g.target === event.target && g.buffer === event.buffer && !g.closedBy);
+    if (!open) throw new Error('Governance event has no matching proposal in the indexed history.');
+    if (event.status === 'executed' && (open.bufferHash !== event.bufferHash || open.action !== event.action)) throw new Error('Executed upgrade conflicts with its proposal.');
+    open.closedBy = context.signature;
+  }
+  state.governance.push(record);
+}
+/** Proposals not yet executed or cancelled: what users must see during the timelock. */
+export function pendingGovernance(state) {
+  return json((state.governance ?? []).filter(g => g.status === 'proposed' && !g.closedBy));
+}
 async function eventProjection(state, event, context) {
+  if (event.kind === 'governance') return governanceProjection(state, event, context);
   const market = state.markets[event.market];
   if (!market) throw new Error('Native event precedes complete market creation history. Backfill from an earlier anchor.');
   const provenance = { id: `${context.signature}:${event.logIndex}`, signature: context.signature, slot: String(context.slot), transactionIndex: context.transactionIndex, logIndex: event.logIndex, timestamp: context.timestamp, commitment: 'finalized' };
-  if (event.kind === 'custody') {
+  if (event.kind === 'attest') {
+    if (event.owner !== market.creator || market.attestation) throw new Error('Creator attestation conflicts with the recorded creator.');
+    market.attestation = { creator: event.owner, keyEpoch: event.keyEpoch, ...provenance };
+  } else if (event.kind === 'custody') {
     const accounts = await deriveNativeMarketAccounts(address(event.owner), address(market.baseMint), address(market.quoteMint));
     const walletQuote = await associatedToken(address(event.owner), address(market.quoteMint), TOKEN_PROGRAM);
     const expected = event.direction === 'deposit' ? [walletQuote, accounts.quoteUser] : [accounts.quoteUser, walletQuote];
@@ -202,6 +221,8 @@ export function marketView(market, state) {
     creatorPaid: market.creatorPaid, holderPaid: market.holderPaid, reserved: market.reserved,
     creatorClaimable: { quote: allocations.quote.creator - market.creatorPaid.quote, base: allocations.base.creator - market.creatorPaid.base },
     protocolPaid: market.protocolPaid ?? { quote: 0n, base: 0n },
+    // Set only by the creator's ML-DSA proof; a launch signed with Ed25519 alone is not verified.
+    creatorVerified: Boolean(market.attestation), creatorAttestation: market.attestation ?? null,
     lastTrade: trades.at(-1) ?? null });
 }
 export function holdingsView(state, { market: marketKey, owner } = {}) {
