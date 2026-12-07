@@ -1374,3 +1374,8 @@ dialog::backdrop { backdrop-filter: none; background: color-mix(in srgb,var(--ca
 /* No layout shift: the loading skeleton takes the same top offset as the page header it stands in for */
 .page-wrap.page-skeleton { padding-top: 0; }
 .page-wrap.page-skeleton > :first-child { margin-top: 32px; }
+
+/* Page menu dialog: solid surface, one scroll (the dialog's own), rows share the text edge without overflowing */
+:root dialog[open][open] { background: linear-gradient(181deg,#ffffff08,transparent 40%), linear-gradient(var(--surface),var(--surface)), var(--canvas); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.dialog-nav { max-height: none; overflow: visible; }
+.dialog-nav a { width: auto; margin-inline: -12px; }
