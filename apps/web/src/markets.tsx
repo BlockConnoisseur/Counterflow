@@ -7,7 +7,7 @@ import { displayPriceImpact, displaySpotPrice, formatAmount, GRADUATION_RESERVE,
 import { type Intent, type Mode, type Receipt } from '../../../packages/protocol/lab.ts';
 import { displayMoney, displayPrice, getCandles, getMarket, listMarkets, modeledCandles, shortId, type Candle, type Market } from './data.ts';
 import { useApp } from './state.tsx';
-import { Address, BrandMark, Dialog, Empty, Notice, PageHeader, Tag } from './ui.tsx';
+import { Address, BrandMark, Dialog, Empty, Notice, PageHeader, Tag, TokenMark } from './ui.tsx';
 import { Select, Skeleton } from './effects.tsx';
 import { TerminalFrame, TICKET_SIDE_EVENT, useTerminalTab } from './terminal-frame.tsx';
 
@@ -24,9 +24,9 @@ function MarketTable({ rows }: { rows: Market[] }) {
     <caption className="sr-only">Meteora DLMM markets. Indexer data, read only.</caption>
     <thead><tr><th scope="col">Pool</th><th scope="col">Price in quote</th><th scope="col">TVL</th><th scope="col">24h volume</th><th scope="col"><span className="sr-only">Watchlist</span></th></tr></thead>
     <tbody>{rows.map(row => <tr className="external-token-row" key={row.address}>
-      <th scope="row"><div className="market-cell"><a href={'/markets/' + row.address} className="market-mark" aria-label={'Open ' + row.token_x.symbol + ' / ' + row.token_y.symbol}><Coins size={20} aria-hidden="true" /></a><span><a className="external-row-link" href={'/markets/' + row.address}><b>{row.token_x.symbol} / {row.token_y.symbol}</b></a><small><Address value={row.address} label={row.token_x.symbol + ' pool address'} /></small></span></div></th>
+      <th scope="row"><div className="market-cell"><a href={'/markets/' + row.address} className="market-mark" aria-label={'Open ' + row.token_x.symbol + ' / ' + row.token_y.symbol}><TokenMark symbol={row.token_x.symbol} mint={row.token_x.address} /></a><span><a className="external-row-link" href={'/markets/' + row.address}><b>{row.token_x.symbol} / {row.token_y.symbol}</b></a><small><Address value={row.address} label={row.token_x.symbol + ' pool address'} /></small></span></div></th>
       <td className="mono">{displayPrice(row.current_price)}</td><td className="mono">{displayMoney(row.tvl)}</td><td className="mono">{displayMoney(row.volume?.['24h'])}</td>
-      <td><button type="button" className={'icon-button star ' + (favorites.includes(row.address) ? 'selected' : '')} aria-label={'Watch ' + row.token_x.symbol + '/' + row.token_y.symbol + ' pool ' + shortId(row.address)} aria-pressed={favorites.includes(row.address)} onClick={() => toggleFavorite(row.address)}><Star size={17} /></button></td>
+      <td><button type="button" className={'icon-button star ' + (favorites.includes(row.address) ? 'selected' : '')} aria-label={'Watch ' + row.token_x.symbol + '/' + row.token_y.symbol + ' pool ' + shortId(row.address)} aria-pressed={favorites.includes(row.address)} onClick={() => toggleFavorite(row.address)}><Star size={16} /></button></td>
     </tr>)}</tbody>
   </table></div>;
 }
@@ -41,7 +41,7 @@ export function Discover({ search }: { directory?: boolean; search?: string }) {
     return () => abort.abort();
   }, [revision]);
   const visible = rows.filter(row => (!watched || favorites.includes(row.address)) && `${row.token_x.symbol} ${row.token_y.symbol} ${row.address} ${row.token_x.address}`.toLowerCase().includes(filter.toLowerCase())).sort((a,b) => sort === 'volume' ? Number(b.volume?.['24h'] ?? 0) - Number(a.volume?.['24h'] ?? 0) : Number(b.tvl) - Number(a.tvl));
-  return <div className="page-wrap discover-page"><PageHeader title="Discover" description="Explore Meteora DLMM pools." actions={<a href="/launch" className="button button-primary">Launch a token</a>} /><nav className="tabs" aria-label="Market feeds"><a href="/discover">Native markets</a><button type="button" aria-pressed={!watched} onClick={() => setWatched(false)}>Meteora DLMM</button><button type="button" aria-pressed={watched} onClick={() => setWatched(true)}>Watchlist</button></nav><div className="toolbar"><label className="search-box"><Search size={17} /><input type="search" aria-label="Search Meteora pools" placeholder="Symbol, mint or pool…" value={filter} onChange={event => setFilter(event.target.value)} /></label><div className="feed-sort"><Select label="Sort Meteora pools" value={sort} onChange={setSort} options={[{value:'volume',label:'24h volume'},{value:'tvl',label:'Liquidity'}]} /></div><button type="button" className="icon-button" aria-label="Refresh Meteora pools" disabled={loading} onClick={() => refresh(value => value + 1)}><RefreshCw size={16} /></button></div><p className="small muted">External pool data · trading integration not active</p>{error && <Notice error>{error}</Notice>}<section className="panel">{loading ? <Skeleton rows={6} /> : visible.length ? <MarketTable rows={visible} /> : <Empty title="No matching pools">Search another symbol or add a pool to your watchlist.</Empty>}</section></div>;
+  return <div className="page-wrap discover-page"><PageHeader title="Discover" description="Explore Meteora DLMM pools." actions={<a href="/launch" className="button button-primary">Launch a token</a>} /><nav className="tabs" aria-label="Market feeds"><a href="/discover">Native markets</a><button type="button" aria-pressed={!watched} onClick={() => setWatched(false)}>Meteora DLMM</button><button type="button" aria-pressed={watched} onClick={() => setWatched(true)}>Watchlist</button></nav><div className="toolbar"><label className="search-box"><Search size={16} /><input type="search" aria-label="Search Meteora pools" placeholder="Symbol, mint or pool…" value={filter} onChange={event => setFilter(event.target.value)} /></label><div className="feed-sort"><Select label="Sort Meteora pools" value={sort} onChange={setSort} options={[{value:'volume',label:'24h volume'},{value:'tvl',label:'Liquidity'}]} /></div><button type="button" className="icon-button" aria-label="Refresh Meteora pools" disabled={loading} onClick={() => refresh(value => value + 1)}><RefreshCw size={16} /></button></div><p className="small muted">External pool data · trading integration not active</p>{error && <Notice error>{error}</Notice>}<section className="panel">{loading ? <Skeleton rows={6} /> : visible.length ? <MarketTable rows={visible} /> : <Empty title="No matching pools">Search another symbol or add a pool to your watchlist.</Empty>}</section></div>;
 }
 
 export function ActivityTable({ receipts, compact = false }: { receipts: Receipt[]; compact?: boolean }) {
@@ -119,7 +119,7 @@ function TradeTicket() {
         ? ['10', '50', '100', '250'].map(value => <button type="button" key={value} aria-pressed={amount === value} onClick={() => { setAmount(value); setError(''); }}>{Number(value).toLocaleString()}</button>)
         : [25n, 50n, 75n, 100n].map(pct => { const held = selected?.base ?? 0n, value = plainAmount(held * pct / 100n); return <button type="button" key={String(pct)} disabled={held === 0n} aria-pressed={held > 0n && amount === value} onClick={() => { setAmount(value); setError(''); }}>{pct === 100n ? 'Max' : String(pct) + '%'}</button>; })}</div>
       {draft.issue && <Notice error>{draft.issue}</Notice>}
-      <button type="submit" className="button button-primary ticket-submit" data-side={side} disabled={!draft.quote || busy}>{busy ? 'Preparing order…' : 'Review ' + side}</button>
+      <button aria-busy={!!busy} type="submit" className="button button-primary ticket-submit" data-side={side} disabled={!draft.quote || busy}>{busy ? 'Preparing order…' : 'Review ' + side}</button>
       <dl className="quote-details">
         <div><dt>Estimated output</dt><dd>{draft.quote ? formatAmount(draft.quote.output, 2) + ' ' + outputAsset : '—'}</dd></div>
         <div><dt>Minimum output</dt><dd>{draft.floor !== undefined ? formatAmount(draft.floor, 2) + ' ' + outputAsset : '—'}</dd></div>
@@ -151,7 +151,7 @@ function TradeTicket() {
         {intent.action !== 'graduate' ? <><div><dt>Input limit</dt><dd>{formatAmount(intent.amount)} {inputAsset}</dd></div><div><dt>Minimum output</dt><dd>{formatAmount(intent.minOutput)} {outputAsset}</dd></div><div><dt>Maximum fee</dt><dd>{formatAmount(intent.maxFee)} {feeAsset}</dd></div></> : <div><dt>Real quote reserves in model</dt><dd>{formatAmount(curve.reserve)} USDC</dd></div>}
         <div><dt>Destination</dt><dd>{intent.destination}</dd></div>
       </dl>
-      <button className="button button-primary" type="button" disabled={busy} onClick={() => void submit(intent)}>{busy ? 'Verifying…' : 'Execute in simulation'}</button>
+      <button aria-busy={!!busy} className="button button-primary" type="button" disabled={busy} onClick={() => void submit(intent)}>{busy ? 'Verifying…' : 'Execute in simulation'}</button>
     </Dialog>}
   </aside>;
 }
@@ -222,7 +222,7 @@ function ExternalOrSampleTerminal({ id }: { id: string }) {
   const title = sample ? 'CFLOW / USDC' : market ? market.token_x.symbol + ' / ' + market.token_y.symbol : 'Market detail';
   const statusText = sample ? modelEnabled ? 'Simulation: a local model, nothing settles on-chain' : 'Native markets aren’t live yet' : 'Meteora index, read only' + (receivedAt ? ', updated ' + new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' }).format(receivedAt) : '');
   return <TerminalFrame
-    mark={sample ? <BrandMark className="market-mark native" size={36} /> : <span className="market-mark"><Coins size={20} aria-hidden="true" /></span>}
+    mark={sample ? <BrandMark className="market-mark native" size={36} /> : <span className="market-mark"><TokenMark symbol={market?.token_x.symbol} mint={market?.token_x.address} /></span>}
     title={title}
     meta={sample ? <span>{modelEnabled ? 'Native curve → AMM' : 'Native curve → AMM · not connected'}</span> : <><span>Meteora DLMM</span><Address value={id} label="pool address" /></>}
     actions={<button className={'icon-button star ' + (favorites.includes(id) ? 'selected' : '')} type="button" aria-label={'Watch ' + title} aria-pressed={favorites.includes(id)} onClick={() => toggleFavorite(id)}><Star size={16} /></button>}

@@ -1266,3 +1266,23 @@ body:has(.cf-term) .app-footer { margin-top: 0; border-top: 0; padding-inline: 1
 .dialog-nav { margin-bottom: 8px; }
 .dialog-nav a { margin-inline: -12px; }
 @media (max-width: 359px) { .app-topbar .mock-data-toggle { font-size: 0; gap: 0; padding-inline: 8px; } .app-topbar .mock-data-toggle .status-dot { display: none; } }
+
+/* One icon system: lucide at a single stroke weight (matches the 1.6 brand glyphs), sizes 14 / 16 / 20 / 24. */
+svg.lucide { stroke-width: 1.75; flex: 0 0 auto; }
+
+/* Busy buttons: a progress sweep while the action runs; disabled blocks a second press. */
+:is(button,.button)[aria-busy='true'] { position: relative; overflow: hidden; cursor: progress; }
+:is(button,.button)[aria-busy='true']::after { content: ''; position: absolute; inset: auto 0 0; height: 2px; background: linear-gradient(90deg,transparent,currentColor,transparent); background-size: 50% 100%; background-repeat: no-repeat; animation: busy-sweep 1s linear infinite; opacity: .7; }
+@keyframes busy-sweep { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+@media (prefers-reduced-motion: reduce) { :is(button,.button)[aria-busy='true']::after { animation: none; background-position: 50% 0; } }
+/* Disabled is legible as disabled everywhere, including link-buttons. */
+:is(button,.button):is(:disabled,[aria-disabled='true']) { opacity: .5; cursor: not-allowed; transform: none; pointer-events: auto; }
+a.button[aria-disabled='true'] { pointer-events: none; }
+.market-mark:has(> .token-logo) { background: transparent; border-color: transparent; padding: 0; overflow: hidden; }
+.token-logo { display: block; width: 100%; height: 100%; border-radius: 999px; }
+.footer-network { display: inline-flex; align-items: center; gap: 8px; }
+.footer-network img { border-radius: 999px; }
+.mock-data-toggle .sim-icon { color: var(--subtle); }
+.mock-data-toggle[aria-pressed='true'] .sim-icon { color: var(--warm-ivory); }
+@media (max-width: 540px) { .mock-data-toggle .sim-icon { display: none; } }
+@media (max-width: 359px) { .app-topbar .mock-data-toggle .sim-icon { display: none; } }

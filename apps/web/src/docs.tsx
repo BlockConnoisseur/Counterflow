@@ -265,7 +265,7 @@ export function Docs({ search }: { search: string }) {
           aria-label="Documentation navigation"
         >
           <label className="search-box">
-            <Search size={17} aria-hidden="true" />
+            <Search size={16} aria-hidden="true" />
             <input
               type="search"
               aria-label="Search documentation"
@@ -339,7 +339,7 @@ export function Docs({ search }: { search: string }) {
             <>
               <div className="handbook-meta">
                 <span>
-                  <BookOpen size={15} aria-hidden="true" />
+                  <BookOpen size={16} aria-hidden="true" />
                   {topic.group}
                 </span>
                 <span>
@@ -356,7 +356,7 @@ export function Docs({ search }: { search: string }) {
               >
                 {index > 0 ? (
                   <a href={"/docs?topic=" + topics[index - 1].id}>
-                    <ArrowLeft size={17} />
+                    <ArrowLeft size={16} />
                     <span>
                       <small>Previous</small>
                       {topics[index - 1].title}
@@ -371,7 +371,7 @@ export function Docs({ search }: { search: string }) {
                       <small>Next</small>
                       {topics[index + 1].title}
                     </span>
-                    <ArrowRight size={17} />
+                    <ArrowRight size={16} />
                   </a>
                 )}
               </nav>

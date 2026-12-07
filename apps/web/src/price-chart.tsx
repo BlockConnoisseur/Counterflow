@@ -366,7 +366,7 @@ export function PriceChart({
             aria-pressed={tool === "crosshair"}
             onClick={() => setTool("crosshair")}
           >
-            <Crosshair size={18} />
+            <Crosshair size={20} />
           </button>
           <button
             type="button"
@@ -375,7 +375,7 @@ export function PriceChart({
             disabled={disabled}
             onClick={() => setTool("level")}
           >
-            <Minus size={18} />
+            <Minus size={20} />
           </button>
           <button
             type="button"
@@ -383,7 +383,7 @@ export function PriceChart({
             disabled={disabled}
             onClick={() => zoom(0.65)}
           >
-            <ZoomIn size={18} />
+            <ZoomIn size={20} />
           </button>
           <button
             type="button"
@@ -391,7 +391,7 @@ export function PriceChart({
             disabled={disabled}
             onClick={() => zoom(1.5)}
           >
-            <ZoomOut size={18} />
+            <ZoomOut size={20} />
           </button>
           <button
             type="button"
@@ -399,7 +399,7 @@ export function PriceChart({
             disabled={disabled}
             onClick={() => api.current?.timeScale().fitContent()}
           >
-            <RotateCcw size={18} />
+            <RotateCcw size={20} />
           </button>
           <button
             type="button"
@@ -407,7 +407,7 @@ export function PriceChart({
             disabled={!levels.length}
             onClick={() => setLevels([])}
           >
-            <Trash2 size={18} />
+            <Trash2 size={20} />
           </button>
         </div>
         <div className="chart-canvas-wrap">

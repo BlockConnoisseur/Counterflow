@@ -97,7 +97,7 @@ export function NativeLaunch({ name, symbol }: { name: string; symbol: string })
       <label className="field">Quote mint<input spellCheck={false} value={quoteMint} disabled={busy || nativeBusy} onChange={event => setQuoteMint(event.target.value.trim())} /></label>
       <label className="field">Existing metadata URI<input type="url" placeholder="https://… or ipfs://…" value={uri} disabled={busy || nativeBusy} onChange={event => setUri(event.target.value)} /></label>
       <p className="small muted">The template fixes supply at 1 billion, uses six decimals and an immutable Counterflow hook. The URI becomes immutable. Artwork above is a preview; this action does not upload or publish a metadata document.</p>
-      {!wallet ? <button type="button" className="button button-primary" onClick={openWallet}>Connect wallet</button> : <button type="button" className="button button-primary" disabled={busy || nativeBusy || !wallet.nativeLocalReady} onClick={review}>{busy ? 'Checking local launch…' : 'Review or recover native launch'}</button>}
+      {!wallet ? <button type="button" className="button button-primary" onClick={openWallet}>Connect wallet</button> : <button aria-busy={!!busy} type="button" className="button button-primary" disabled={busy || nativeBusy || !wallet.nativeLocalReady} onClick={review}>{busy ? 'Checking local launch…' : 'Review or recover native launch'}</button>}
     </>}
     {error && <Notice error>{error}</Notice>}
     {plan && <Dialog title={finalized ? 'Finalized native market' : plan.receipt || plan.recoveryRequired ? 'Saved launch attempt' : 'Review native launch'} onClose={() => { if (!busy && !nativeBusy) { gate.current.invalidate(); setPlan(undefined); } }}>
@@ -114,10 +114,10 @@ export function NativeLaunch({ name, symbol }: { name: string; symbol: string })
       {finalized && launchPending(plan.receipt) && <Notice>The market is finalized. Refresh the saved signature before starting another token.</Notice>}
       {plan.receipt && <><Notice>{plan.receipt.status.replaceAll('-', ' ')}{plan.receipt.error ? ' · ' + plan.receipt.error : ''}</Notice><Address value={plan.receipt.signature} label="launch transaction signature" />{plan.receipt.persistenceWarning && <Notice error>{plan.receipt.persistenceWarning}</Notice>}</>}
       {error && <Notice error>{error}</Notice>}
-      <div className="button-row"><button type="button" className="button button-secondary" disabled={busy || nativeBusy} onClick={reconcile}>{busy ? 'Checking…' : 'Refresh receipt and market'}</button>
+      <div className="button-row"><button aria-busy={!!busy} type="button" className="button button-secondary" disabled={busy || nativeBusy} onClick={reconcile}>{busy ? 'Checking…' : 'Refresh receipt and market'}</button>
         {plan.recoveryRequired && !plan.attempt.signature && !plan.manualRecovery && <button type="button" className="button button-secondary" disabled={busy || nativeBusy || !wallet?.nativeLocalReady} onClick={recoverInterrupted}>Review recovery for this mint</button>}
         {finalized && <><a className="button button-primary" href={'/markets/native-' + plan.accounts.market}>Open market</a><button type="button" className="button button-secondary" disabled={busy || nativeBusy || launchPending(plan.receipt)} onClick={another}>Start another token</button></>}
-        {canSubmit && <button type="button" className="button button-primary" disabled={busy || nativeBusy || !wallet?.nativeLocalReady || plan.cost!.balance < plan.cost!.total || (recovering && !recoveryAcknowledged)} onClick={submit}>{busy ? 'Awaiting wallet and validator…' : recovering ? 'Approve same-mint recovery' : retry ? 'Approve retry for this mint' : 'Approve native creation'}</button>}
+        {canSubmit && <button aria-busy={!!busy} type="button" className="button button-primary" disabled={busy || nativeBusy || !wallet?.nativeLocalReady || plan.cost!.balance < plan.cost!.total || (recovering && !recoveryAcknowledged)} onClick={submit}>{busy ? 'Awaiting wallet and validator…' : recovering ? 'Approve same-mint recovery' : retry ? 'Approve retry for this mint' : 'Approve native creation'}</button>}
       </div>
     </Dialog>}
   </section>;
