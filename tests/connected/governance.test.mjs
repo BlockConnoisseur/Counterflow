@@ -8,12 +8,14 @@ import test from 'node:test';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { createKeyPairSignerFromBytes, generateKeyPairSigner, getBase64EncodedWireTransaction, getAddressDecoder, getCompiledTransactionMessageDecoder, signTransaction } from '@solana/kit';
 import { HOOK_PROGRAM, VAULT_PROGRAM, activateProfile, decodeActiveProfile, enrollProfile, enrollmentMessage, prepareProfile, deriveNativeMarketAccounts } from '../../packages/solana/native-market.ts';
-import { UpgradeAction, cancelUpgrade, decodeUpgradeProposal, executeUpgrade, governedBufferHash, programDataAddress, proposeUpgrade, upgradeAuthority, upgradeProposalAddress, upgradeSigningBytes } from '../../packages/solana/native-governance.ts';
+import { UpgradeAction, approveUpgrade, cancelUpgrade, decodeUpgradeProposal, executeUpgrade, governedBufferHash, programDataAddress, proposeUpgrade, upgradeAuthority, upgradeProposalAddress, upgradeSigningBytes } from '../../packages/solana/native-governance.ts';
 import { compileNativeV1 } from '../../packages/solana/native-transaction.ts';
 import { createLocalNativeRpc } from '../../packages/solana/local-rpc.ts';
 
 const endpoint = process.env.COUNTERFLOW_RPC;
-const governorPath = process.env.COUNTERFLOW_GOVERNOR_KEYPAIR;
+// M-of-N: every compiled governor's keypair, in compiled order, and the compiled threshold.
+const governorPaths = (process.env.COUNTERFLOW_GOVERNOR_KEYPAIRS ?? process.env.COUNTERFLOW_GOVERNOR_KEYPAIR ?? '').split(',').filter(Boolean);
+const threshold = Number(process.env.COUNTERFLOW_UPGRADE_THRESHOLD ?? 1);
 const buffer = process.env.COUNTERFLOW_UPGRADE_BUFFER;
 const evidencePath = process.env.COUNTERFLOW_GOVERNANCE_EVIDENCE ?? 'target/connected/governance.json';
 // Public clusters: a funder pays instead of the faucet, and the governor's ML-DSA seed and deployment id
@@ -37,16 +39,18 @@ async function raw(method, params) {
   return body.result;
 }
 
-test('program upgrades need the governor ML-DSA proof, wait the timelock, and land only the approved bytes',
-  { skip: !(endpoint && governorPath && buffer) && 'governance harness not configured', timeout: 20 * 60_000 }, async t => {
+test('program upgrades need M-of-N governor ML-DSA approvals, wait the timelock, and land only the approved bytes',
+  { skip: !(endpoint && governorPaths.length && buffer) && 'governance harness not configured', timeout: 20 * 60_000 }, async t => {
   const genesis = await raw('getGenesisHash', []);
   const rpc = createLocalNativeRpc(endpoint, genesis);
   const evidence = { endpoint, genesis, stages: [], checks: [] };
   const note = (check, detail = {}) => evidence.checks.push({ check, ...detail });
-  const governor = await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(governorPath, 'utf8'))));
+  assert.ok(threshold >= 1 && threshold <= governorPaths.length, 'threshold must fit the governor list');
+  const governors = await Promise.all(governorPaths.map(path => createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(path, 'utf8'))))));
+  const governor = governors[0];
   const outsider = await generateKeyPairSigner();
   const funder = funderPath && await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(funderPath, 'utf8'))));
-  if (!funder) for (const who of [governor, outsider]) {
+  if (!funder) for (const who of [...governors, outsider]) {
     const signature = await raw('requestAirdrop', [who.address, 5_000_000_000, { commitment: 'confirmed' }]);
     for (let i = 0; i < 60 && !(await raw('getSignatureStatuses', [[signature]])).value[0]?.confirmationStatus; i++) await sleep(500);
   }
@@ -77,10 +81,10 @@ test('program upgrades need the governor ML-DSA proof, wait the timelock, and la
   }
 
   if (funder) {
-    await stage('fund governor and executor', funder, [governor, outsider].map(who =>
-      getTransferSolInstruction({ source: funder, destination: who.address, amount: who === governor ? 300_000_000n : 50_000_000n })));
+    await stage('fund governors and executor', funder, [...governors, outsider].map(who =>
+      getTransferSolInstruction({ source: funder, destination: who.address, amount: who === outsider ? 50_000_000n : 300_000_000n })));
     t.after(async () => {
-      for (const who of [governor, outsider]) {
+      for (const who of [...governors, outsider]) {
         try {
           const left = BigInt((await raw('getBalance', [who.address, { commitment: 'confirmed' }])).value) - 5_000n;
           if (left > 0n) await stage('return leftover SOL', who, [getTransferSolInstruction({ source: who, destination: funder.address, amount: left })]);
@@ -89,36 +93,41 @@ test('program upgrades need the governor ML-DSA proof, wait the timelock, and la
     });
   }
 
-  // The governor's own protected profile and ML-DSA-44 credential. Mints are irrelevant to the profile address.
-  const a = await deriveNativeMarketAccounts(governor.address, HOOK_PROGRAM, VAULT_PROGRAM);
+  // Each governor's own protected profile and ML-DSA-44 credential. Mints are irrelevant to the profile address.
   const identity = identityPath ? (existsSync(identityPath) ? JSON.parse(readFileSync(identityPath, 'utf8')) : { genesis, deployment: hex(randomBytes(32)), seeds: {} }) : null;
   if (identity) assert.equal(identity.genesis, genesis, 'COUNTERFLOW_IDENTITY_STATE belongs to another cluster');
-  if (identity && !identity.seeds.governor) {
-    identity.seeds.governor = { owner: governor.address, seed: hex(randomBytes(32)) };
-    writeFileSync(identityPath, JSON.stringify(identity, null, 2), { mode: 0o600 });
-  }
-  if (identity) assert.equal(identity.seeds.governor.owner, governor.address, 'identity state belongs to another governor');
   const deployment = identity ? Uint8Array.from(Buffer.from(identity.deployment, 'hex')) : crypto.getRandomValues(new Uint8Array(32));
-  const credential = identity ? ml_dsa44.keygen(Uint8Array.from(Buffer.from(identity.seeds.governor.seed, 'hex'))) : ml_dsa44.keygen();
-  const existing = await rpc.account(a.profile);
-  if (existing) {
-    const active = decodeActiveProfile(a, existing);
-    assert.deepEqual(active.deployment, deployment, 'governor profile is bound to another deployment id');
-    assert.deepEqual(Uint8Array.from(existing.data.slice(88, 88 + 1312)), Uint8Array.from(credential.publicKey), 'governor profile holds a different ML-DSA key');
-    note('governor profile reused', { profile: a.profile });
-  } else {
-    await stage('governor enrollment', governor, [enrollProfile(a, deployment, credential.publicKey)]);
-    for (let row = 0; row < 4; row++) await stage(`governor verifier row ${row + 1}`, governor, [prepareProfile(a)]);
-    await stage('governor activation', governor, [activateProfile(a, ml_dsa44.sign(enrollmentMessage(a, deployment, credential.publicKey), credential.secretKey))]);
+  const members = [];
+  for (const [index, signer] of governors.entries()) {
+    const slot = index === 0 ? 'governor' : `governor${index + 1}`;
+    if (identity && !identity.seeds[slot]) {
+      identity.seeds[slot] = { owner: signer.address, seed: hex(randomBytes(32)) };
+      writeFileSync(identityPath, JSON.stringify(identity, null, 2), { mode: 0o600 });
+    }
+    if (identity) assert.equal(identity.seeds[slot].owner, signer.address, `identity state belongs to another ${slot}`);
+    const accounts = await deriveNativeMarketAccounts(signer.address, HOOK_PROGRAM, VAULT_PROGRAM);
+    const credential = identity ? ml_dsa44.keygen(Uint8Array.from(Buffer.from(identity.seeds[slot].seed, 'hex'))) : ml_dsa44.keygen();
+    const existing = await rpc.account(accounts.profile);
+    if (existing) {
+      const active = decodeActiveProfile(accounts, existing);
+      assert.deepEqual(active.deployment, deployment, `${slot} profile is bound to another deployment id`);
+      assert.deepEqual(Uint8Array.from(existing.data.slice(88, 88 + 1312)), Uint8Array.from(credential.publicKey), `${slot} profile holds a different ML-DSA key`);
+      note(`${slot} profile reused`, { profile: accounts.profile });
+    } else {
+      await stage(`${slot} enrollment`, signer, [enrollProfile(accounts, deployment, credential.publicKey)]);
+      for (let row = 0; row < 4; row++) await stage(`${slot} verifier row ${row + 1}`, signer, [prepareProfile(accounts)]);
+      await stage(`${slot} activation`, signer, [activateProfile(accounts, ml_dsa44.sign(enrollmentMessage(accounts, deployment, credential.publicKey), credential.secretKey))]);
+    }
+    members.push({ signer, credential, profile: async () => decodeActiveProfile(accounts, await account(accounts.profile)) });
   }
-  const profile = async () => decodeActiveProfile(a, await account(a.profile));
+  const credential = members[0].credential, profile = members[0].profile;
 
   const target = process.env.COUNTERFLOW_UPGRADE_TARGET === 'vault' ? VAULT_PROGRAM : HOOK_PROGRAM, programData = await programDataAddress(target);
   const before = Buffer.from((await account(programData)).data);
   assert.equal(getAddressDecoder().decode(before.subarray(13, 45)), await upgradeAuthority(), 'the target upgrade authority is the governance PDA');
   const deployedSlot = before.readBigUInt64LE(4);
   const hash = await governedBufferHash(await account(buffer));
-  const intentFor = async (action, buf, digest) => upgradeSigningBytes(governor.address, await profile(), action, target, buf, digest);
+  const intentFor = async (action, buf, digest, member = members[0]) => upgradeSigningBytes(member.signer.address, await member.profile(), action, target, buf, digest);
 
   const intent = await intentFor(UpgradeAction.Upgrade, buffer, hash);
   await rejected('upgrade proposal with a forged ML-DSA proof (valid Ed25519)', governor,
@@ -129,18 +138,45 @@ test('program upgrades need the governor ML-DSA proof, wait the timelock, and la
   await rejected('a finalize proof presented as an upgrade proof', governor,
     [await proposeUpgrade(governor.address, UpgradeAction.Upgrade, target, buffer, ml_dsa44.sign(finalizeIntent, credential.secretKey))], 6);
   await stage('governed upgrade proposal (ML-DSA)', governor, [await proposeUpgrade(governor.address, UpgradeAction.Upgrade, target, buffer, ml_dsa44.sign(intent, credential.secretKey))]);
-  const proposal = decodeUpgradeProposal(await account(await upgradeProposalAddress(target, buffer)));
+  let proposal = decodeUpgradeProposal(await account(await upgradeProposalAddress(target, buffer)));
   assert.deepEqual(proposal.bufferHash, hash);
+  assert.equal(proposal.approvalCount, 1, 'the proposal counts as the proposer approval');
   await rejected('replaying the consumed upgrade proof', governor,
     [await proposeUpgrade(governor.address, UpgradeAction.Upgrade, target, buffer, ml_dsa44.sign(intent, credential.secretKey))]);
+
+  // Multisig: below the threshold nothing is due, a governor cannot approve twice, and an
+  // approval needs that governor's own ML-DSA key.
+  if (threshold > 1) {
+    assert.equal(proposal.dueSlot, null, 'the timelock waits for the threshold');
+    await rejected('execution below the approval threshold', outsider, [await executeUpgrade(outsider.address, governor.address, target, buffer)], 133);
+    await rejected('the proposer approving again', governor,
+      [await approveUpgrade(governor.address, target, buffer, ml_dsa44.sign(await intentFor(UpgradeAction.Upgrade, buffer, hash), credential.secretKey))], 132);
+    const second = members[1];
+    await rejected('an approval with a forged ML-DSA proof (valid Ed25519)', second.signer,
+      [await approveUpgrade(second.signer.address, target, buffer, ml_dsa44.sign(await intentFor(UpgradeAction.Upgrade, buffer, hash, second), ml_dsa44.keygen().secretKey))], 6);
+    await rejected('an approval signed with another governor ML-DSA key', second.signer,
+      [await approveUpgrade(second.signer.address, target, buffer, ml_dsa44.sign(await intentFor(UpgradeAction.Upgrade, buffer, hash, second), credential.secretKey))], 6);
+    await rejected('an approval by a non-governor signer', outsider,
+      [await approveUpgrade(outsider.address, target, buffer, ml_dsa44.sign(await intentFor(UpgradeAction.Upgrade, buffer, hash, second), second.credential.secretKey))]);
+    for (const member of members.slice(1, threshold)) {
+      const approval = ml_dsa44.sign(await intentFor(UpgradeAction.Upgrade, buffer, hash, member), member.credential.secretKey);
+      await stage(`governor approval (ML-DSA, ${member.signer.address.slice(0, 6)})`, member.signer, [await approveUpgrade(member.signer.address, target, buffer, approval)]);
+    }
+    proposal = decodeUpgradeProposal(await account(await upgradeProposalAddress(target, buffer)));
+    assert.equal(proposal.approvalCount, threshold);
+    assert.ok(proposal.dueSlot !== null, 'meeting the threshold starts the timelock');
+    note('multisig threshold met', { threshold, governors: governors.length, dueSlot: proposal.dueSlot });
+  }
 
   // A finalize proposal, then a cancel: forged cancel rejected, genuine cancel closes it.
   const finalize = await intentFor(UpgradeAction.Finalize, target, new Uint8Array(32));
   await stage('finalize proposal (ML-DSA)', governor, [await proposeUpgrade(governor.address, UpgradeAction.Finalize, target, target, ml_dsa44.sign(finalize, credential.secretKey))]);
-  const cancel = await intentFor(UpgradeAction.Cancel, target, new Uint8Array(32));
-  await rejected('cancel with a forged ML-DSA proof (valid Ed25519)', governor,
-    [await cancelUpgrade(governor.address, target, target, ml_dsa44.sign(cancel, ml_dsa44.keygen().secretKey))], 6);
-  await stage('finalize proposal cancelled (ML-DSA)', governor, [await cancelUpgrade(governor.address, target, target, ml_dsa44.sign(cancel, credential.secretKey))]);
+  // Any one governor can veto: the last governor cancels a proposal it never approved.
+  const vetoer = members[members.length - 1];
+  const cancel = await intentFor(UpgradeAction.Cancel, target, new Uint8Array(32), vetoer);
+  await rejected('cancel with a forged ML-DSA proof (valid Ed25519)', vetoer.signer,
+    [await cancelUpgrade(vetoer.signer.address, target, target, ml_dsa44.sign(cancel, ml_dsa44.keygen().secretKey))], 6);
+  await stage('finalize proposal cancelled (ML-DSA veto)', vetoer.signer, [await cancelUpgrade(vetoer.signer.address, target, target, ml_dsa44.sign(cancel, vetoer.credential.secretKey))]);
   assert.equal(await rpc.account(await upgradeProposalAddress(target, target)), null, 'the cancelled proposal is closed');
 
   await rejected('upgrade execution before the timelock', outsider, [await executeUpgrade(outsider.address, governor.address, target, buffer)], 130);

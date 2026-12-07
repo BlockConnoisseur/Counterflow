@@ -59,6 +59,6 @@ function PendingUpgrades() {
   return <><h3>Program upgrades</h3>
     <p>Program changes need the governor's post-quantum approval and wait a public delay before anyone can apply them. Pending changes are listed here so you can withdraw first.</p>
     {feed.loading ? <Skeleton rows={2} /> : feed.error ? <p className="muted">Upgrade status is unavailable: {feed.error}</p> : rows.length === 0 ? <p className="muted">No pending program upgrades in the indexed history.</p> :
-      <ul className="upgrade-list">{rows.map(row => <li key={row.signature}><strong>{row.action === 'finalize' ? 'Make permanent' : 'Upgrade'}</strong> <Address value={row.target} label="program" /> · applies after slot {row.dueSlot} · code hash {row.bufferHash.slice(0, 16)}…</li>)}</ul>}
+      <ul className="upgrade-list">{rows.map(row => <li key={row.signature}><strong>{row.action === 'finalize' ? 'Make permanent' : 'Upgrade'}</strong> <Address value={row.target} label="program" /> · {row.dueSlot ? <>applies after slot {row.dueSlot}</> : <>waiting for governor approvals{row.approvalCount ? ` (${row.approvalCount} so far)` : ''}</>} · code hash {row.bufferHash.slice(0, 16)}…</li>)}</ul>}
   </>;
 }

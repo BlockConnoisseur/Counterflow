@@ -46,3 +46,4 @@ Thumbs.db
 
 # Devnet keys (never mainnet)
 .counterflow-devnet/
+.counterflow-mainnet/

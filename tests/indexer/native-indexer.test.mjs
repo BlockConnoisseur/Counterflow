@@ -219,6 +219,14 @@ test('creator attestations and governance events are decoded strictly', async ()
   const [executed] = wrap(encodedEvent('CF_UPGRADE_EXECUTED', Buffer.of(3), HOOK_PROGRAM, HOOK_PROGRAM, Buffer.alloc(32)));
   assert.equal(executed.action, 'finalize');
   assert.throws(() => wrap(encodedEvent('CF_UPGRADE_PROPOSED', Buffer.of(2), HOOK_PROGRAM, creator, hash, due)), /Malformed/);
+  // Multisig: a proposal below the threshold has no due slot until an approval meets it.
+  const notDue = Buffer.alloc(8); notDue.writeBigUInt64LE(2n ** 64n - 1n);
+  const [waiting] = wrap(encodedEvent('CF_UPGRADE_PROPOSED', Buffer.of(1), HOOK_PROGRAM, creator, hash, notDue));
+  assert.equal(waiting.dueSlot, null);
+  const [approved] = wrap(encodedEvent('CF_UPGRADE_APPROVED', HOOK_PROGRAM, creator, market, Buffer.of(0b11), due));
+  assert.deepEqual({ status: approved.status, governor: approved.governor, approvals: approved.approvals, dueSlot: approved.dueSlot },
+    { status: 'approved', governor: market, approvals: 3, dueSlot: 500n });
+  assert.throws(() => wrap(encodedEvent('CF_UPGRADE_APPROVED', HOOK_PROGRAM, creator, market, Buffer.of(1, 1), due)), /Malformed/);
 });
 
 test('sparse ingestion skips blocks without Counterflow activity but still refuses forks and reordering', async t => {

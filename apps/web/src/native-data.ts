@@ -7,7 +7,7 @@ export interface NativeEnvelope<T> { schemaVersion: 1; cluster: 'localnet' | 'de
 export interface IndexedMarket { supply: string; market: Address; creator: Address; baseMint: Address; quoteMint: Address; symbol: string | null; quoteSymbol: string | null; name?: string; phase: 'curve' | 'ready' | 'amm'; progress: number; creationSlot: string; creationSignature: string; tradeCount: number; volumeQuote: string; state: { [K in keyof CurveState]: CurveState[K] extends bigint ? string : CurveState[K] }; creatorClaimable: { quote: string; base: string };
   /** True only when the creator signed an ML-DSA attestation; an Ed25519-only launch is not verified. */
   creatorVerified?: boolean }
-export interface PendingUpgrade { action: 'upgrade' | 'finalize'; target: Address; buffer: Address; bufferHash: string; dueSlot: string; signature: string; slot: string }
+export interface PendingUpgrade { action: 'upgrade' | 'finalize'; target: Address; buffer: Address; bufferHash: string; dueSlot: string | null; approvalCount?: number; signature: string; slot: string }
 export interface IndexedTrade { id: string; signature: string; market: string; owner: string; side: 'buy' | 'sell'; input: string; output: string; baseAmount: string; quoteAmount: string; fee: string; slot: string; timestamp: string | null }
 export interface IndexedHolding { market: string; mint: string; owner: string; custody: string; balance: string; decimals: number; eligible: boolean; eligibilityReason: string }
 export interface IndexedCandle { time: number; open: string; high: string; low: string; close: string; volumeQuote: string }

@@ -58,10 +58,15 @@ function governanceProjection(state, event, context) {
   const record = { ...event, signature: context.signature, slot: String(context.slot), logIndex: event.logIndex, timestamp: context.timestamp, commitment: 'finalized' };
   delete record.kind;
   if (event.status !== 'proposed') {
+    // Approvals update the open proposal; the timelock starts once the threshold is met.
     const open = state.governance.findLast(g => g.status === 'proposed' && g.target === event.target && g.buffer === event.buffer && !g.closedBy);
     if (!open) throw new Error('Governance event has no matching proposal in the indexed history.');
     if (event.status === 'executed' && (open.bufferHash !== event.bufferHash || open.action !== event.action)) throw new Error('Executed upgrade conflicts with its proposal.');
-    open.closedBy = context.signature;
+    if (event.status === 'approved') {
+      open.approvals = event.approvals;
+      open.approvalCount = [...event.approvals.toString(2)].filter(bit => bit === '1').length;
+      open.dueSlot = event.dueSlot;
+    } else open.closedBy = context.signature;
   }
   state.governance.push(record);
 }

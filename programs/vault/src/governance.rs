@@ -1,9 +1,12 @@
 //! Program governance. Both Counterflow programs name one vault PDA as their upgrade authority.
 //! That PDA signs a loader instruction only here, and only for a proposal that:
-//! - the compiled governor approved with the ML-DSA key of its own active profile
-//!   (an Ed25519 signature alone is never enough), and
-//! - has waited out a compile-time timelock, so users can see it and leave first.
-//! Execution is permissionless once due, and it upgrades only to the exact buffer bytes approved.
+//! - at least `THRESHOLD` of the compiled governors approved, each with the ML-DSA key of its
+//!   own active profile (an Ed25519 signature alone is never enough), and
+//! - has waited out a compile-time timelock counted from the approval that met the threshold,
+//!   so users can see it and leave first.
+//!
+//! Any single governor can cancel a pending proposal (a veto). Execution is permissionless once
+//! due, and it upgrades only to the exact buffer bytes approved.
 use counterflow_authorization::{SIGNATURE_BYTES, UpgradeAction, UpgradeIntent};
 use counterflow_runtime_common::{HOOK_ID, VAULT_ID, create_pda};
 use solana_program::{
@@ -18,10 +21,46 @@ pub const AUTHORITY_SEED: &[u8] = b"cf-upgrade-authority";
 pub const PROPOSAL_SEED: &[u8] = b"cf-upgrade";
 /// Publicly known local fixture governor. Never valid in a `production` build.
 pub const FIXTURE_GOVERNOR: Pubkey = Pubkey::new_from_array([74; 32]);
-/// Compile-time governor (`COUNTERFLOW_UPGRADE_GOVERNOR`, base58).
-pub const GOVERNOR: Pubkey = match option_env!("COUNTERFLOW_UPGRADE_GOVERNOR") {
-    Some(key) => Pubkey::from_str_const(key),
-    None => FIXTURE_GOVERNOR,
+pub const MAX_GOVERNORS: usize = 5;
+
+const fn governor_slot(value: Option<&str>) -> Option<Pubkey> {
+    match value { Some(key) => Some(Pubkey::from_str_const(key)), None => None }
+}
+/// Compile-time governors: `COUNTERFLOW_UPGRADE_GOVERNOR` (the first) and
+/// `COUNTERFLOW_UPGRADE_GOVERNOR_2` .. `_5`, base58, filled without gaps.
+const SLOTS: [Option<Pubkey>; MAX_GOVERNORS] = [
+    match option_env!("COUNTERFLOW_UPGRADE_GOVERNOR") { Some(key) => Some(Pubkey::from_str_const(key)), None => Some(FIXTURE_GOVERNOR) },
+    governor_slot(option_env!("COUNTERFLOW_UPGRADE_GOVERNOR_2")),
+    governor_slot(option_env!("COUNTERFLOW_UPGRADE_GOVERNOR_3")),
+    governor_slot(option_env!("COUNTERFLOW_UPGRADE_GOVERNOR_4")),
+    governor_slot(option_env!("COUNTERFLOW_UPGRADE_GOVERNOR_5")),
+];
+pub const GOVERNOR_COUNT: usize = {
+    let mut count = 0;
+    while count < MAX_GOVERNORS && SLOTS[count].is_some() { count += 1; }
+    let mut rest = count;
+    while rest < MAX_GOVERNORS { assert!(SLOTS[rest].is_none(), "upgrade governors must be numbered without gaps"); rest += 1; }
+    count
+};
+pub const GOVERNORS: [Pubkey; MAX_GOVERNORS] = {
+    let mut keys = [Pubkey::new_from_array([0; 32]); MAX_GOVERNORS];
+    let mut i = 0;
+    while i < GOVERNOR_COUNT { if let Some(key) = SLOTS[i] { keys[i] = key; } i += 1; }
+    keys
+};
+/// Approvals needed (`COUNTERFLOW_UPGRADE_THRESHOLD`, default 1 for local tests).
+pub const THRESHOLD: usize = match option_env!("COUNTERFLOW_UPGRADE_THRESHOLD") {
+    Some(value) => super::recovery::parse_slots(value) as usize,
+    None => 1,
+};
+const _: () = {
+    assert!(THRESHOLD >= 1 && THRESHOLD <= GOVERNOR_COUNT, "COUNTERFLOW_UPGRADE_THRESHOLD must be between 1 and the number of governors");
+    let mut i = 0;
+    while i < GOVERNOR_COUNT {
+        let mut j = i + 1;
+        while j < GOVERNOR_COUNT { assert!(!same_key(&GOVERNORS[i], &GOVERNORS[j]), "upgrade governors must be distinct"); j += 1; }
+        i += 1;
+    }
 };
 /// Compile-time timelock (`COUNTERFLOW_UPGRADE_DELAY_SLOTS`). The 64-slot default is for tests only.
 pub const DELAY_SLOTS: u64 = match option_env!("COUNTERFLOW_UPGRADE_DELAY_SLOTS") {
@@ -31,15 +70,23 @@ pub const DELAY_SLOTS: u64 = match option_env!("COUNTERFLOW_UPGRADE_DELAY_SLOTS"
 /// About two days at 400 ms slots: long enough for users to notice a proposal and withdraw.
 #[cfg_attr(not(feature = "production"), allow(dead_code))]
 pub const MIN_PRODUCTION_DELAY_SLOTS: u64 = 432_000;
+/// A production release needs at least two independent approvals.
+#[cfg_attr(not(feature = "production"), allow(dead_code))]
+pub const MIN_PRODUCTION_THRESHOLD: usize = 2;
 #[cfg(feature = "production")]
 const _: () = {
-    assert!(option_env!("COUNTERFLOW_UPGRADE_GOVERNOR").is_some() && !same_key(&GOVERNOR, &FIXTURE_GOVERNOR),
+    assert!(option_env!("COUNTERFLOW_UPGRADE_GOVERNOR").is_some() && !same_key(&GOVERNORS[0], &FIXTURE_GOVERNOR),
         "production builds require COUNTERFLOW_UPGRADE_GOVERNOR");
-    assert!(!same_key(&GOVERNOR, &super::market_rewards::PUBLISHER) && !same_key(&GOVERNOR, &super::market_rewards::TREASURY),
-        "the upgrade governor must differ from the reward publisher and the protocol treasury");
+    assert!(THRESHOLD >= MIN_PRODUCTION_THRESHOLD, "production builds require COUNTERFLOW_UPGRADE_THRESHOLD >= 2 (multisig governance)");
+    let mut i = 0;
+    while i < GOVERNOR_COUNT {
+        assert!(!same_key(&GOVERNORS[i], &FIXTURE_GOVERNOR), "production builds must not use the fixture upgrade governor");
+        assert!(!same_key(&GOVERNORS[i], &super::market_rewards::PUBLISHER) && !same_key(&GOVERNORS[i], &super::market_rewards::TREASURY),
+            "the upgrade governor must differ from the reward publisher and the protocol treasury");
+        i += 1;
+    }
     assert!(DELAY_SLOTS >= MIN_PRODUCTION_DELAY_SLOTS, "production builds require COUNTERFLOW_UPGRADE_DELAY_SLOTS >= 432000 (~2 days)");
 };
-#[cfg_attr(not(feature = "production"), allow(dead_code))]
 const fn same_key(a: &Pubkey, b: &Pubkey) -> bool {
     let (a, b) = (a.as_array(), b.as_array());
     let mut i = 0;
@@ -47,8 +94,16 @@ const fn same_key(a: &Pubkey, b: &Pubkey) -> bool {
     true
 }
 
-const PROPOSAL_DOMAIN: &[u8; 8] = b"CFUPG001";
-const PROPOSAL_LEN: usize = 8 + 1 + 3 * 32 + 8;
+fn governor_index(key: &Pubkey) -> Option<usize> { GOVERNORS[..GOVERNOR_COUNT].iter().position(|g| g == key) }
+
+const PROPOSAL_DOMAIN: &[u8; 8] = b"CFUPG002";
+/// domain || action || target || buffer || buffer hash || due slot || proposer index || approval bits.
+/// The due slot stays `NOT_DUE` until the threshold is met.
+const PROPOSAL_LEN: usize = 8 + 1 + 3 * 32 + 8 + 1 + 1;
+const NOT_DUE: u64 = u64::MAX;
+/// Custom errors: 130 timelock running, 131 buffer changed, 132 already approved, 133 below threshold.
+const ALREADY_APPROVED: u32 = 132;
+const BELOW_THRESHOLD: u32 = 133;
 /// Loader v3 instruction indices (bincode u32) and the buffer header (state 1, Some(authority)).
 const LOADER_UPGRADE: u32 = 3;
 const LOADER_SET_AUTHORITY: u32 = 4;
@@ -76,12 +131,13 @@ fn buffer_hash(buffer: &AccountInfo<'_>) -> Result<[u8; 32], ProgramError> {
     Ok(hashv(&[&data]).to_bytes())
 }
 
-/// Verifies the governor's ML-DSA proof for one action, then consumes its profile nonce.
+/// Verifies one compiled governor's ML-DSA proof for one action, consumes its profile nonce
+/// and returns the governor's index.
 fn authorize(
     governor: &AccountInfo<'_>, profile: &AccountInfo<'_>, action: UpgradeAction,
     target: &Pubkey, buffer: &Pubkey, buffer_hash: [u8; 32], proof: &[u8],
-) -> ProgramResult {
-    if governor.key != &GOVERNOR { return Err(ProgramError::IllegalOwner); }
+) -> Result<usize, ProgramError> {
+    let index = governor_index(governor.key).ok_or(ProgramError::IllegalOwner)?;
     super::check_profile(governor, profile)?;
     let mut state = profile.try_borrow_mut_data()?;
     super::check_active_profile(&state, &governor.key.to_bytes())?;
@@ -102,11 +158,18 @@ fn authorize(
     .map_err(super::proof_error)?;
     let next = nonce.checked_add(1).ok_or(super::proof_error(counterflow_authorization::AuthorizationError::NonceExhausted))?;
     state[72..80].copy_from_slice(&next.to_le_bytes());
-    Ok(())
+    Ok(index)
+}
+
+/// The timelock starts when the approval count first reaches the threshold.
+fn due_after(approvals: u8) -> Result<u64, ProgramError> {
+    if (approvals.count_ones() as usize) < THRESHOLD { return Ok(NOT_DUE); }
+    Clock::get()?.slot.checked_add(DELAY_SLOTS).ok_or(invalid())
 }
 
 /// Accounts: [governor (signer, w), governor profile (w), target program, buffer, proposal (w), system].
 /// Args: action (1 upgrade, 3 finalize) || ML-DSA proof. A finalize names the target as its buffer.
+/// The proposal counts as the proposer's approval.
 pub(super) fn propose(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResult {
     let [governor, profile, target, buffer, proposal, system] = accounts else { return Err(ProgramError::NotEnoughAccountKeys); };
     if args.len() != 1 + SIGNATURE_BYTES { return Err(ProgramError::InvalidInstructionData); }
@@ -116,12 +179,13 @@ pub(super) fn propose(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResul
         3 if buffer.key == target.key => (UpgradeAction::Finalize, [0; 32]),
         _ => return Err(ProgramError::InvalidInstructionData),
     };
-    authorize(governor, profile, action, target.key, buffer.key, hash, &args[1..])?;
+    let index = authorize(governor, profile, action, target.key, buffer.key, hash, &args[1..])?;
     let (expected, bump) = proposal_address(target.key, buffer.key);
     if proposal.key != &expected { return Err(ProgramError::InvalidSeeds); }
     create_pda(governor, proposal, system, &VAULT_ID, PROPOSAL_LEN,
         &[PROPOSAL_SEED, target.key.as_ref(), buffer.key.as_ref(), &[bump]])?;
-    let due = Clock::get()?.slot.checked_add(DELAY_SLOTS).ok_or(invalid())?;
+    let approvals = 1u8 << index;
+    let due = due_after(approvals)?;
     let mut data = proposal.try_borrow_mut_data()?;
     data[..8].copy_from_slice(PROPOSAL_DOMAIN);
     data[8] = action as u8;
@@ -129,11 +193,14 @@ pub(super) fn propose(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResul
     data[41..73].copy_from_slice(buffer.key.as_ref());
     data[73..105].copy_from_slice(&hash);
     data[105..113].copy_from_slice(&due.to_le_bytes());
+    data[113] = index as u8;
+    data[114] = approvals;
     sol_log_data(&[b"CF_UPGRADE_PROPOSED", &[action as u8], target.key.as_ref(), buffer.key.as_ref(), &hash, &due.to_le_bytes()]);
+    sol_log_data(&[b"CF_UPGRADE_APPROVED", target.key.as_ref(), buffer.key.as_ref(), governor.key.as_ref(), &[approvals], &due.to_le_bytes()]);
     Ok(())
 }
 
-struct Proposal { action: u8, target: Pubkey, buffer: Pubkey, hash: [u8; 32], due: u64 }
+struct Proposal { action: u8, target: Pubkey, buffer: Pubkey, hash: [u8; 32], due: u64, proposer: usize, approvals: u8 }
 
 fn load(proposal: &AccountInfo<'_>) -> Result<Proposal, ProgramError> {
     if proposal.owner != &VAULT_ID || !proposal.is_writable { return Err(invalid()); }
@@ -145,11 +212,43 @@ fn load(proposal: &AccountInfo<'_>) -> Result<Proposal, ProgramError> {
         buffer: Pubkey::new_from_array(data[41..73].try_into().map_err(|_| invalid())?),
         hash: data[73..105].try_into().map_err(|_| invalid())?,
         due: super::read_u64(&data[105..113])?,
+        proposer: data[113] as usize,
+        approvals: data[114],
     };
+    let known = ((1u16 << GOVERNOR_COUNT) - 1) as u8;
+    if value.proposer >= GOVERNOR_COUNT || value.approvals & !known != 0 || value.approvals & (1 << value.proposer) == 0 {
+        return Err(invalid());
+    }
     if proposal_address(&value.target, &value.buffer).0 != *proposal.key { return Err(ProgramError::InvalidSeeds); }
     Ok(value)
 }
 
+fn proposal_action(action: u8) -> Result<UpgradeAction, ProgramError> {
+    match action { 1 => Ok(UpgradeAction::Upgrade), 3 => Ok(UpgradeAction::Finalize), _ => Err(invalid()) }
+}
+
+/// Another governor signs the same intent (action, target, buffer and buffer hash) the proposer did.
+/// Accounts: [governor (signer, w), governor profile (w), proposal (w), buffer]. Args: ML-DSA proof.
+/// An upgrade approval re-reads the buffer, so nobody approves bytes other than those proposed.
+pub(super) fn approve(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResult {
+    let [governor, profile, proposal, buffer] = accounts else { return Err(ProgramError::NotEnoughAccountKeys); };
+    if args.len() != SIGNATURE_BYTES { return Err(ProgramError::InvalidInstructionData); }
+    let value = load(proposal)?;
+    let action = proposal_action(value.action)?;
+    if buffer.key != &value.buffer { return Err(ProgramError::InvalidArgument); }
+    if action == UpgradeAction::Upgrade && buffer_hash(buffer)? != value.hash { return Err(ProgramError::Custom(131)); }
+    let index = authorize(governor, profile, action, &value.target, &value.buffer, value.hash, args)?;
+    if value.approvals & (1 << index) != 0 { return Err(ProgramError::Custom(ALREADY_APPROVED)); }
+    let approvals = value.approvals | (1 << index);
+    let due = if value.due == NOT_DUE { due_after(approvals)? } else { value.due };
+    let mut data = proposal.try_borrow_mut_data()?;
+    data[105..113].copy_from_slice(&due.to_le_bytes());
+    data[114] = approvals;
+    sol_log_data(&[b"CF_UPGRADE_APPROVED", value.target.as_ref(), value.buffer.as_ref(), governor.key.as_ref(), &[approvals], &due.to_le_bytes()]);
+    Ok(())
+}
+
+/// Any one governor may cancel (veto) a pending proposal; its rent goes to that governor.
 /// Accounts: [governor (signer, w), governor profile (w), proposal (w)]. Args: ML-DSA proof.
 pub(super) fn cancel(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResult {
     let [governor, profile, proposal] = accounts else { return Err(ProgramError::NotEnoughAccountKeys); };
@@ -163,16 +262,17 @@ pub(super) fn cancel(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResult
 
 /// Accounts: [executor (signer, w), governor (w), proposal (w), authority PDA, program data (w),
 /// target program (w), buffer (w), rent sysvar, clock sysvar, system program, loader].
-/// Anyone may execute a due proposal. Buffer and proposal rent return to the governor; the
-/// executor pays any program-data extension.
+/// Anyone may execute a due proposal. `governor` is the proposer, who receives the buffer and
+/// proposal rent; the executor pays any program-data extension.
 pub(super) fn execute(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResult {
     let [executor, governor, proposal, authority_info, program_data, target, buffer, rent, clock, system, loader] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
     if !args.is_empty() { return Err(ProgramError::InvalidInstructionData); }
     if !executor.is_signer || !executor.is_writable { return Err(ProgramError::MissingRequiredSignature); }
-    if governor.key != &GOVERNOR || !governor.is_writable { return Err(ProgramError::IllegalOwner); }
     let value = load(proposal)?;
+    if governor.key != &GOVERNORS[value.proposer] || !governor.is_writable { return Err(ProgramError::IllegalOwner); }
+    if (value.approvals.count_ones() as usize) < THRESHOLD || value.due == NOT_DUE { return Err(ProgramError::Custom(BELOW_THRESHOLD)); }
     if Clock::get()?.slot < value.due { return Err(ProgramError::Custom(130)); }
     let (pda, bump) = authority();
     if authority_info.key != &pda || target.key != &value.target || loader.key != &LOADER

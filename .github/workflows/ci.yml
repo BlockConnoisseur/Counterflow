@@ -64,11 +64,13 @@ jobs:
           sha256sum target/sbf-runtime/*.so
       - name: Release builds enforce every reviewed setting
         run: |
-          cfg=deploy/devnet/programs.json
+          # The prepared mainnet identities (public values only): 2-of-3 ML-DSA upgrade governance.
+          cfg=deploy/mainnet/programs.json
           export COUNTERFLOW_VAULT_ID=$(jq -r .vaultProgram $cfg) COUNTERFLOW_HOOK_ID=$(jq -r .hookProgram $cfg)
           export COUNTERFLOW_REWARD_PUBLISHER=$(jq -r .rewardPublisher $cfg) COUNTERFLOW_PROTOCOL_TREASURY=$(jq -r .protocolTreasury $cfg)
-          export COUNTERFLOW_UPGRADE_GOVERNOR=$(jq -r .upgradeGovernor $cfg)
-          export COUNTERFLOW_RECOVERY_DELAY_SLOTS=216000 COUNTERFLOW_UPGRADE_DELAY_SLOTS=432000
+          export COUNTERFLOW_UPGRADE_GOVERNOR=$(jq -r '.upgradeGovernors[0]' $cfg) COUNTERFLOW_UPGRADE_GOVERNOR_2=$(jq -r '.upgradeGovernors[1]' $cfg)
+          export COUNTERFLOW_UPGRADE_GOVERNOR_3=$(jq -r '.upgradeGovernors[2]' $cfg) COUNTERFLOW_UPGRADE_THRESHOLD=$(jq -r .upgradeThreshold $cfg)
+          export COUNTERFLOW_RECOVERY_DELAY_SLOTS=$(jq -r .recoveryDelaySlots $cfg) COUNTERFLOW_UPGRADE_DELAY_SLOTS=$(jq -r .upgradeDelaySlots $cfg)
           check() { cargo check --locked --manifest-path programs/vault/Cargo.toml --features production; }
           check
           # Each case changes one setting; the build must fail with the named reason.
@@ -87,6 +89,11 @@ jobs:
           refuse "production builds require COUNTERFLOW_UPGRADE_GOVERNOR" -u COUNTERFLOW_UPGRADE_GOVERNOR
           refuse "upgrade governor must differ" COUNTERFLOW_UPGRADE_GOVERNOR=$COUNTERFLOW_PROTOCOL_TREASURY
           refuse "COUNTERFLOW_UPGRADE_DELAY_SLOTS >= 432000" COUNTERFLOW_UPGRADE_DELAY_SLOTS=64
+          refuse "COUNTERFLOW_UPGRADE_THRESHOLD >= 2" COUNTERFLOW_UPGRADE_THRESHOLD=1
+          refuse "between 1 and the number of governors" COUNTERFLOW_UPGRADE_THRESHOLD=4
+          refuse "upgrade governors must be distinct" COUNTERFLOW_UPGRADE_GOVERNOR_3=$COUNTERFLOW_UPGRADE_GOVERNOR
+          refuse "numbered without gaps" -u COUNTERFLOW_UPGRADE_GOVERNOR_2
+          refuse "upgrade governor must differ" COUNTERFLOW_UPGRADE_GOVERNOR_2=$COUNTERFLOW_REWARD_PUBLISHER
       - name: Devnet build (pinned identities from deploy/devnet/programs.json)
         run: |
           export COUNTERFLOW_VAULT_ID=$(jq -r .vaultProgram deploy/devnet/programs.json)
@@ -142,7 +149,7 @@ jobs:
             target/connected/*.log
             !target/connected/publisher.json
             !target/connected/treasury.json
-            !target/connected/governor.json
+            !target/connected/governor-*.json
             !target/connected/buffer-payer.json
             !target/connected/*.participants.json
           if-no-files-found: warn

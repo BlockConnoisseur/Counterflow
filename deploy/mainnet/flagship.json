@@ -1,0 +1,56 @@
+{
+  "status": "PROPOSAL. Name, ticker, quote token and starting market cap are open decisions. Nothing is created on chain.",
+  "venue": "Meteora bonding curve, migrating at a $30,000 market cap (CF-29), then Meteora DLMM with the Counterflow hook retained (CF-26). Requires Meteora's per-token hook approval and a hook-preserving migration path; the public DBC path clears the hook at completion.",
+  "token": {
+    "name": null,
+    "ticker": null,
+    "program": "Token-2022",
+    "decimals": 6,
+    "totalSupply": "1000000000",
+    "transferHook": "7L3JceJ9mLHzoqPMKw47orrHvhZbQ4QUuBFwB3zQngwR",
+    "authorities": "Mint, freeze and transfer-hook authorities revoked after issuance; the hook is only changeable through its program governance (2-of-3 ML-DSA, ~2-day timelock)."
+  },
+  "wallets": {
+    "deployer": {
+      "address": "BxsZxh4oDFoDxCPfzoJPqUXEMQhgU7cH9821sibEY98R",
+      "job": "Creates the mint and pool and pays rent. Holds nothing after launch."
+    },
+    "feeClaimer": {
+      "address": "8x7YYtPmSVzoWRfUK6834Z25TYchtniuQfcTFhK8rRJz",
+      "job": "Partner trading fees and leftover base after migration (the protocol treasury)."
+    },
+    "creator": {
+      "address": "HEopoNnQT2YQw4N6oxJiPJ83Mjmc8CUvSWHK2PbVGUT",
+      "job": "Creator share of trading fees."
+    },
+    "liquidity": {
+      "address": "3EeBEAYRr6b6p1HSePp2uLRErtzcAVjk21o9P2XDnZM6",
+      "job": "Owns the post-migration DLMM position and its LP fees."
+    }
+  },
+  "curve": {
+    "migrationMarketCapUsd": 30000,
+    "quoteToken": null,
+    "note": "Bonding curves measure quote raised, not market cap. Values from scripts/release/flagship-curve.mjs (single-segment constant product, before fees); confirm with Meteora's buildCurveWithMarketCap. With USDC the cap is fixed in dollars; with SOL recompute on configuration day.",
+    "options": [
+      {
+        "initialMarketCapUsd": 3000,
+        "percentSupplyOnCurve": 75.97,
+        "quoteRaisedUsd": 7207.59,
+        "baseForMigrationLiquidity": 240253073
+      },
+      {
+        "initialMarketCapUsd": 5000,
+        "percentSupplyOnCurve": 71.01,
+        "quoteRaisedUsd": 8696.94,
+        "baseForMigrationLiquidity": 289897949
+      },
+      {
+        "initialMarketCapUsd": 7500,
+        "percentSupplyOnCurve": 66.67,
+        "quoteRaisedUsd": 10000,
+        "baseForMigrationLiquidity": 333333333
+      }
+    ]
+  }
+}

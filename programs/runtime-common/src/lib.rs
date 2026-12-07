@@ -52,6 +52,7 @@ pub const CREATOR_CLAIM: &[u8; 8] = b"CFCREAT1";
 pub const PROTOCOL_CLAIM: &[u8; 8] = b"CFPROT01";
 pub const UPGRADE_PROPOSE: &[u8; 8] = b"CFUPGP01";
 pub const UPGRADE_CANCEL: &[u8; 8] = b"CFUPGC01";
+pub const UPGRADE_APPROVE: &[u8; 8] = b"CFUPGA01";
 pub const UPGRADE_EXECUTE: &[u8; 8] = b"CFUPGX01";
 pub const CREATOR_ATTEST: &[u8; 8] = b"CFATTST1";
 pub const MARKET_SWAP: &[u8; 8] = b"CFMKSWP1";

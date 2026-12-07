@@ -44,11 +44,16 @@ solana-keygen new --no-bip39-passphrase --silent --force -o "$treasury" >/dev/nu
 COUNTERFLOW_PROTOCOL_TREASURY="$(solana-keygen pubkey "$treasury")"
 export COUNTERFLOW_PROTOCOL_TREASURY
 echo "test protocol treasury: $COUNTERFLOW_PROTOCOL_TREASURY (throwaway, local only)"
-governor="$run/governor.json"
-solana-keygen new --no-bip39-passphrase --silent --force -o "$governor" >/dev/null
-COUNTERFLOW_UPGRADE_GOVERNOR="$(solana-keygen pubkey "$governor")"
-export COUNTERFLOW_UPGRADE_GOVERNOR
-echo "test upgrade governor: $COUNTERFLOW_UPGRADE_GOVERNOR (throwaway, local only)"
+# Multisig governance as in a production release: three governors, two approvals.
+governors=""
+for n in 1 2 3; do
+  solana-keygen new --no-bip39-passphrase --silent --force -o "$run/governor-$n.json" >/dev/null
+  key="$(solana-keygen pubkey "$run/governor-$n.json")"
+  if [[ $n -eq 1 ]]; then export COUNTERFLOW_UPGRADE_GOVERNOR="$key"; else export "COUNTERFLOW_UPGRADE_GOVERNOR_$n=$key"; fi
+  governors="${governors:+$governors,}$run/governor-$n.json"
+  echo "test upgrade governor $n: $key (throwaway, local only)"
+done
+export COUNTERFLOW_UPGRADE_THRESHOLD=2
 
 cargo-build-sbf --tools-version "$PLATFORM_TOOLS" --arch v3 --manifest-path programs/transfer-hook/Cargo.toml --sbf-out-dir "$run/sbf" -- --locked
 cargo-build-sbf --tools-version "$PLATFORM_TOOLS" --arch v3 --manifest-path programs/vault/Cargo.toml --sbf-out-dir "$run/sbf" -- --locked
@@ -84,7 +89,7 @@ solana -u "$rpc" airdrop 10 "$payer" >/dev/null
 buffer="$(solana -u "$rpc" -k "$payer" program write-buffer "$run/sbf/counterflow_transfer_hook.so" --output json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).buffer))")"
 solana -u "$rpc" -k "$payer" program set-buffer-authority "$buffer" --new-buffer-authority "$governance" >/dev/null
 echo "governed upgrade buffer: $buffer"
-export COUNTERFLOW_GOVERNOR_KEYPAIR="$governor" COUNTERFLOW_UPGRADE_BUFFER="$buffer"
+export COUNTERFLOW_GOVERNOR_KEYPAIRS="$governors" COUNTERFLOW_UPGRADE_BUFFER="$buffer"
 export COUNTERFLOW_RPC="$rpc" COUNTERFLOW_PUBLISHER_KEYPAIR="$publisher" COUNTERFLOW_TREASURY_KEYPAIR="$treasury" COUNTERFLOW_EVIDENCE="$run/evidence.json"
 # Sequential: the indexer check consumes the flow's evidence and finalized blocks.
 node --test --test-reporter=spec tests/connected/native-flow.test.mjs 2>&1 | tee "$run/connected.log"

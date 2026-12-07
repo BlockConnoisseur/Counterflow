@@ -4,7 +4,7 @@ use counterflow_authorization::{
     verify_enrollment_prepared, verify_prepared,
 };
 use counterflow_runtime_common::{
-    ACTIVATE, CREATOR_CLAIM, PROTOCOL_CLAIM, UPGRADE_CANCEL, UPGRADE_EXECUTE, UPGRADE_PROPOSE, CREATOR_ATTEST, CANDIDATE_CLOSE, CANDIDATE_OPEN, CANDIDATE_PREPARE, CANDIDATE_PROVE,
+    ACTIVATE, CREATOR_CLAIM, PROTOCOL_CLAIM, UPGRADE_APPROVE, UPGRADE_CANCEL, UPGRADE_EXECUTE, UPGRADE_PROPOSE, CREATOR_ATTEST, CANDIDATE_CLOSE, CANDIDATE_OPEN, CANDIDATE_PREPARE, CANDIDATE_PROVE,
     CANDIDATE_ROTATE, ENROLL, HOOK_ID, MARKET_GRADUATE, MARKET_INIT, MARKET_SWAP, PERMIT_LEN, PERMIT_SEED,
     PREPARE, PROFILE_SEED, Permit, RECOVERY_CLEAR, RECOVERY_CONFIGURE, RECOVERY_FINISH,
     RECOVERY_REQUEST, RECOVERY_VETO, TRANSFER, VAULT_ID, check_system, create_pda, grow_pda,
@@ -111,6 +111,8 @@ pub fn process_instruction(
         launch::attest(accounts, args)
     } else if tag == UPGRADE_PROPOSE {
         governance::propose(accounts, args)
+    } else if tag == UPGRADE_APPROVE {
+        governance::approve(accounts, args)
     } else if tag == UPGRADE_CANCEL {
         governance::cancel(accounts, args)
     } else if tag == UPGRADE_EXECUTE {

@@ -1,0 +1,24 @@
+{
+  "cluster": "mainnet-beta",
+  "status": "PREPARED, NOT DEPLOYED. No program, mint or pool exists on mainnet. Deployment needs the owner's explicit go-ahead.",
+  "vaultProgram": "J9PeGgdi31v786HfQx1jAzEdPuZadtci7tmLMzhJdXhb",
+  "hookProgram": "7L3JceJ9mLHzoqPMKw47orrHvhZbQ4QUuBFwB3zQngwR",
+  "rewardPublisher": "73teFkE181K2YkpiscUNQQAqpEF91LVYKYbP527aewTc",
+  "protocolTreasury": "8x7YYtPmSVzoWRfUK6834Z25TYchtniuQfcTFhK8rRJz",
+  "upgradeGovernors": [
+    "DKTE4AAjvMx4gErhzAXScgx2z3kxkNGART426tF9jwQx",
+    "7BP34LuvLJKTkBZ4n7RbqQDUnRAzAEhRd4ttRBRvaKfW",
+    "inWVAcArMPkkwWjbPBZ62bxHMznQmoRGX32UQTouTrc"
+  ],
+  "upgradeThreshold": 2,
+  "upgradeDelaySlots": 432000,
+  "recoveryDelaySlots": 216000,
+  "mldsaPublicKeySha256": {
+    "reward-publisher": "4361e6a7b1e6cced183eb04271e733ba6e17079ad56e43a4b6f1a0f877789496",
+    "protocol-treasury": "1bc1a7d0199ffc721ccc8667144e1bf1a8b21122172b591dcce081ea02bceead",
+    "governor-1": "c2bac121eba4a279f7de464b5d3bcd56e7da581956f5fbccf498ddd789f9e9e9",
+    "governor-2": "d51b5b948d473fa359a8fa5c58ab1edfd21050d94c490f2dc0927c255a903986",
+    "governor-3": "7161e4f57e5e4bf8617273c905f81925e3f19920cb449047d1fd32928ab614a8"
+  },
+  "custody": "Secrets were generated on one development machine on 7 Dec 2026 (.counterflow-mainnet/, gitignored). Before a production build: each governor regenerates its key on its own offline device with scripts/release/new-identity.mjs and this file is updated with the new public values; treasury and publisher keys move offline; each enrolls a recovery backup."
+}

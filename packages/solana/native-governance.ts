@@ -4,8 +4,9 @@ import { integerBytes, ix, join, publicKey, ro, rw, signer, utf8 } from './nativ
 
 /**
  * Program governance (vault `governance.rs`). Both programs' upgrade authority is a vault PDA.
- * The compiled governor proposes with its ML-DSA key. A due proposal can be executed by anyone,
- * and only to the exact buffer bytes that were approved.
+ * One compiled governor proposes with its ML-DSA key; other governors approve the same intent with
+ * theirs. Once the compiled threshold is met, a timelock starts. A due proposal can be executed by
+ * anyone, and only to the exact buffer bytes that were approved. Any one governor can cancel.
  */
 export const LOADER_V3 = address('BPFLoaderUpgradeab1e11111111111111111111111');
 export const RENT_SYSVAR = address('SysvarRent111111111111111111111111111111111');
@@ -52,24 +53,36 @@ export async function proposeUpgrade(governor: Address, action: typeof UpgradeAc
     rw(await upgradeProposalAddress(target, buffer)), ro(SYSTEM_PROGRAM)], join(Uint8Array.of(action), proof));
 }
 
+/** A second (or later) governor approves an open proposal. It signs the same intent as the proposer. */
+export async function approveUpgrade(governor: Address, target: Address, buffer: Address, proof: Uint8Array) {
+  checkTarget(target);
+  if (proof.length !== 2420) throw new Error('Governance requires the governor ML-DSA-44 signature.');
+  return ix(VAULT_PROGRAM, 'CFUPGA01', [signer(governor), rw(await profileOf(governor)), rw(await upgradeProposalAddress(target, buffer)), ro(buffer)], proof);
+}
+
 export async function cancelUpgrade(governor: Address, target: Address, buffer: Address, proof: Uint8Array) {
   if (proof.length !== 2420) throw new Error('Governance requires the governor ML-DSA-44 signature.');
   return ix(VAULT_PROGRAM, 'CFUPGC01', [signer(governor), rw(await profileOf(governor)), rw(await upgradeProposalAddress(target, buffer))], proof);
 }
 
-export async function executeUpgrade(executor: Address, governor: Address, target: Address, buffer: Address) {
+/** `proposer` is the governor that opened the proposal; it receives the buffer and proposal rent. */
+export async function executeUpgrade(executor: Address, proposer: Address, target: Address, buffer: Address) {
   checkTarget(target);
-  return ix(VAULT_PROGRAM, 'CFUPGX01', [signer(executor), rw(governor), rw(await upgradeProposalAddress(target, buffer)),
+  return ix(VAULT_PROGRAM, 'CFUPGX01', [signer(executor), rw(proposer), rw(await upgradeProposalAddress(target, buffer)),
     ro(await upgradeAuthority()), rw(await programDataAddress(target)), rw(target), rw(buffer),
     ro(RENT_SYSVAR), ro(CLOCK_SYSVAR), ro(SYSTEM_PROGRAM), ro(LOADER_V3)]);
 }
 
 export function decodeUpgradeProposal(account: Account) {
   const d = account.data;
-  if (account.programAddress !== VAULT_PROGRAM || d.length !== 113 || new TextDecoder().decode(d.slice(0, 8)) !== 'CFUPG001') {
+  if (account.programAddress !== VAULT_PROGRAM || d.length !== 115 || new TextDecoder().decode(d.slice(0, 8)) !== 'CFUPG002') {
     throw new Error('Not a Counterflow upgrade proposal.');
   }
   const key = (offset: number) => getAddressDecoder().decode(Uint8Array.from(d.slice(offset, offset + 32)));
+  const due = new DataView(d.buffer, d.byteOffset, d.byteLength).getBigUint64(105, true);
+  const approvals = d[114];
   return { action: d[8] as UpgradeAction, target: key(9), buffer: key(41), bufferHash: Uint8Array.from(d.slice(73, 105)),
-    dueSlot: new DataView(d.buffer, d.byteOffset, d.byteLength).getBigUint64(105, true) };
+    // null until the threshold is met: the timelock has not started.
+    dueSlot: due === 2n ** 64n - 1n ? null : due, proposerIndex: d[113], approvals,
+    approvalCount: [...approvals.toString(2)].filter(bit => bit === '1').length };
 }
