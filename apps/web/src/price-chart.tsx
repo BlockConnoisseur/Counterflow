@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { IChartApi, UTCTimestamp } from "lightweight-charts";
 import {
   CandlestickChart,
@@ -26,6 +26,7 @@ export function PriceChart({
   supply,
   quote = "quote",
   intervals = ["1s", "5s", "15s", "1m", "5m", "15m", "1h", "1d"],
+  empty,
 }: {
   data: Candle[];
   sample: boolean;
@@ -36,6 +37,8 @@ export function PriceChart({
   supply?: number;
   quote?: string;
   intervals?: string[];
+  /** Replaces the default empty state, e.g. for a market that has not launched. */
+  empty?: ReactNode;
 }) {
   const { theme } = useApp();
   const [valuation, setValuation] = useState<"mc" | "price">("mc");
@@ -450,22 +453,24 @@ export function PriceChart({
             />
           ) : (
             <div className="chart-empty">
-              <Empty title="Waiting for market data">
-                Candles appear when this market has an available price feed.
-              </Empty>
+              {empty ?? (
+                <Empty title="Waiting for market data">
+                  Candles appear when this market has an available price feed.
+                </Empty>
+              )}
             </div>
           )}
         </div>
       </div>
       <div className="chart-bottom">
         <span role="status">
-          {tool === "level"
+          {!prices.length ? "No candles" : tool === "level"
             ? "Click the chart to place a level"
             : (source ??
               (sample
-                ? "Model candles · no settlement"
-                : "Meteora OHLCV"))}{" "}
-          · UTC
+                ? "Model candles, nothing settles"
+                : "Meteora OHLCV"))}
+          {prices.length ? " (UTC)" : ""}
         </span>
         <button
           type="button"

@@ -196,22 +196,27 @@ const SEGMENT_ACTIVE = ':is(.active,.pressed,[aria-pressed="true"],[aria-selecte
 export function useSegmentThumbs() {
   useEffect(() => {
     let frame = 0;
+    // Writes only on change: re-adding a class or re-setting a value still emits a mutation record,
+    // which used to re-schedule this pass every frame (a permanent layout-read loop that delayed clicks).
+    const set = (group: HTMLElement, name: string, value: string) => { if (group.style.getPropertyValue(name) !== value) group.style.setProperty(name, value); };
     const place = () => {
       frame = 0;
       for (const group of document.querySelectorAll<HTMLElement>(SEGMENTS)) {
         const active = [...group.children].find(child => child.matches(SEGMENT_ACTIVE)) as HTMLElement | undefined;
-        group.classList.add('seg');
-        if (!active || !active.offsetWidth) { group.style.setProperty('--thumb-o', '0'); continue; }
-        group.style.setProperty('--thumb-x', active.offsetLeft + 'px');
-        group.style.setProperty('--thumb-y', active.offsetTop + 'px');
-        group.style.setProperty('--thumb-w', active.offsetWidth + 'px');
-        group.style.setProperty('--thumb-h', active.offsetHeight + 'px');
-        group.style.setProperty('--thumb-o', '1');
+        if (!group.classList.contains('seg')) group.classList.add('seg');
+        if (!active || !active.offsetWidth) { set(group, '--thumb-o', '0'); continue; }
+        set(group, '--thumb-x', active.offsetLeft + 'px');
+        set(group, '--thumb-y', active.offsetTop + 'px');
+        set(group, '--thumb-w', active.offsetWidth + 'px');
+        set(group, '--thumb-h', active.offsetHeight + 'px');
+        set(group, '--thumb-o', '1');
         if (!group.dataset.thumbReady) requestAnimationFrame(() => { group.dataset.thumbReady = 'true'; });
       }
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(place); };
-    const mutations = new MutationObserver(schedule);
+    // Only structure changes and state attributes on segment options matter; ignore e.g. the glass hover class.
+    const relevant = (record: MutationRecord) => record.type === 'childList' || (record.target instanceof Element && (record.attributeName !== 'class' || !!record.target.parentElement?.matches(SEGMENTS)));
+    const mutations = new MutationObserver(records => { if (records.some(relevant)) schedule(); });
     mutations.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'aria-pressed', 'aria-selected', 'aria-current'] });
     const resize = new ResizeObserver(schedule);
     resize.observe(document.body);

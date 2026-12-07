@@ -9,7 +9,13 @@ import { displayMoney, displayPrice, getCandles, getMarket, listMarkets, modeled
 import { useApp } from './state.tsx';
 import { Address, BrandMark, Dialog, Empty, Notice, PageHeader, Tag } from './ui.tsx';
 import { Select, Skeleton } from './effects.tsx';
-import { TerminalFrame } from './terminal-frame.tsx';
+import { TerminalFrame, TICKET_SIDE_EVENT, useTerminalTab } from './terminal-frame.tsx';
+
+/** Follows the mobile quick-trade bar. */
+function useTicketSide(set: (side: 'buy' | 'sell') => void) {
+  useEffect(() => { const on = (event: Event) => { const side = (event as CustomEvent).detail; if (side === 'buy' || side === 'sell') set(side); }; window.addEventListener(TICKET_SIDE_EVENT, on); return () => window.removeEventListener(TICKET_SIDE_EVENT, on); }, [set]);
+}
+const TERMINAL_TABS = ['Activity', 'Holders', 'Security'];
 const NativeTerminal = lazy(() => import('./native-markets.tsx').then(module => ({ default: module.NativeTerminal })));
 
 function MarketTable({ rows }: { rows: Market[] }) {
@@ -49,9 +55,16 @@ export function ActivityTable({ receipts, compact = false }: { receipts: Receipt
   </table></div>;
 }
 
+/** Base-unit amount as an input string (no grouping), e.g. 1234.5 */
+function plainAmount(value: bigint): string {
+  const whole = value / 1_000_000n, fraction = (value % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '');
+  return whole.toString() + (fraction ? '.' + fraction : '');
+}
+
 function TradeTicket() {
   const app = useApp();
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
+  useTicketSide(setSide);
   const [mode, setMode] = useState<Mode>('Standard');
   const [amount, setAmount] = useState('');
   const [slippage, setSlippage] = useState('0.5');
@@ -101,16 +114,18 @@ function TradeTicket() {
     <div className="ticket-order-type"><span className="ticket-tab" aria-current="true">Market</span><Tag tone="warm">Simulation</Tag></div>
     <form onSubmit={event => { event.preventDefault(); void review(); }}>
       <div className="amount-box"><div className="label-row"><label htmlFor="trade-amount">{side === 'buy' ? 'Buy amount' : 'Sell amount'}</label><small>Available {selected ? formatAmount(side === 'buy' ? selected.quote : selected.base, 4) : side === 'buy' && mode === 'Standard' ? '25,000 sample' : '0'}</small></div>
-      <div className="amount-control"><input id="trade-amount" inputMode="decimal" placeholder="0.00" value={amount} onChange={event => { setAmount(event.target.value); setError(''); }} /><span>{inputAsset}</span></div></div>
-      <div className="preset-row">{(side === 'buy' ? ['10', '50', '100', '250'] : ['10000', '25000', '50000', '100000']).map(value => <button type="button" key={value} aria-pressed={amount === value} onClick={() => setAmount(value)}>{Number(value).toLocaleString()}</button>)}</div>
+      <div className="amount-control"><input id="trade-amount" name="amount" autoComplete="off" inputMode="decimal" placeholder="0.00" value={amount} onChange={event => { setAmount(event.target.value); setError(''); }} /><span>{inputAsset}</span></div></div>
+      <div className="preset-row">{side === 'buy'
+        ? ['10', '50', '100', '250'].map(value => <button type="button" key={value} aria-pressed={amount === value} onClick={() => { setAmount(value); setError(''); }}>{Number(value).toLocaleString()}</button>)
+        : [25n, 50n, 75n, 100n].map(pct => { const held = selected?.base ?? 0n, value = plainAmount(held * pct / 100n); return <button type="button" key={String(pct)} disabled={held === 0n} aria-pressed={held > 0n && amount === value} onClick={() => { setAmount(value); setError(''); }}>{pct === 100n ? 'Max' : String(pct) + '%'}</button>; })}</div>
       {draft.issue && <Notice error>{draft.issue}</Notice>}
       <button type="submit" className="button button-primary ticket-submit" data-side={side} disabled={!draft.quote || busy}>{busy ? 'Preparing order…' : 'Review ' + side}</button>
       <dl className="quote-details">
-        <div><dt>Estimated output</dt><dd>{draft.quote ? formatAmount(draft.quote.output) + ' ' + outputAsset : '—'}</dd></div>
-        <div><dt>Minimum output</dt><dd>{draft.floor !== undefined ? formatAmount(draft.floor) + ' ' + outputAsset : '—'}</dd></div>
+        <div><dt>Estimated output</dt><dd>{draft.quote ? formatAmount(draft.quote.output, 2) + ' ' + outputAsset : '—'}</dd></div>
+        <div><dt>Minimum output</dt><dd>{draft.floor !== undefined ? formatAmount(draft.floor, 2) + ' ' + outputAsset : '—'}</dd></div>
         <div><dt>Price impact</dt><dd>{draft.quote ? displayPriceImpact(curve, side, draft.quote) : '—'}</dd></div>
         <div><dt>Trading fee</dt><dd>{draft.quote ? formatAmount(draft.quote.fee) + ' ' + feeAsset : '—'}</dd></div>
-        {draft.quote && <><div><dt>Creator allocation · 0.3%</dt><dd>{formatAmount(draft.quote.feeAllocation.creator)} {feeAsset}</dd></div><div><dt>Holder allocation · 0.6%</dt><dd>{formatAmount(draft.quote.feeAllocation.holders)} {feeAsset}</dd></div><div><dt>Protocol allocation · 0.6%</dt><dd>{formatAmount(draft.quote.feeAllocation.protocol)} {feeAsset}</dd></div></>}
+        {draft.quote && <><div><dt>Creator share 0.3%</dt><dd>{formatAmount(draft.quote.feeAllocation.creator)} {feeAsset}</dd></div><div><dt>Holder share 0.6%</dt><dd>{formatAmount(draft.quote.feeAllocation.holders)} {feeAsset}</dd></div><div><dt>Protocol share 0.6%</dt><dd>{formatAmount(draft.quote.feeAllocation.protocol)} {feeAsset}</dd></div></>}
         <div><dt>Network / priority fee</dt><dd>None in simulation</dd></div>
         {draft.quote && draft.quote.unspent > 0n && <div><dt>Unspent input</dt><dd>{formatAmount(draft.quote.unspent)} {inputAsset}</dd></div>}
       </dl>
@@ -153,6 +168,7 @@ function TerminalActivity({ native, receipts, id }: { native: boolean; receipts:
 
 function UnavailableTradeTicket({ native, base, quote }: { native: boolean; base: string; quote: string }) {
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
+  useTicketSide(setSide);
   return <aside className="panel trade-ticket" id="trade-ticket" aria-label="Trading ticket">
     <div className="segment side-toggle" data-side={side} aria-label="Trade side">{(['buy', 'sell'] as const).map(item => <button type="button" key={item} className={side === item ? 'pressed capitalize' : 'capitalize'} aria-pressed={side === item} onClick={() => setSide(item)}>{item}</button>)}</div>
     <div className="ticket-order-type"><span className="ticket-tab" aria-current="true">Market</span><Tag>{native ? 'Unavailable' : 'Read only'}</Tag></div>
@@ -170,17 +186,18 @@ export function Terminal({ id }: { id: string }) {
 }
 function ExternalOrSampleTerminal({ id }: { id: string }) {
   const sample = id === 'counterflow';
-  const { snapshot, favorites, toggleFavorite, simulationEnabled } = useApp();
+  const { snapshot, favorites, toggleFavorite, simulationEnabled, setSimulationEnabled } = useApp();
   const [range, setRange] = useState('1h');
   const [market, setMarket] = useState<Market>();
   const [live, setLive] = useState<Candle[]>([]);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const [tab, setTab] = useState('Activity');
+  const [tab, setTab] = useTerminalTab(TERMINAL_TABS);
   const [loading, setLoading] = useState(!sample);
   const [receivedAt, setReceivedAt] = useState<number>();
   const curves = snapshot?.curve ?? initialCurve();
-  const model = useMemo(() => simulationEnabled ? modeledCandles(range) : [], [range, simulationEnabled]);
+  const spotNow = displaySpotPrice(curves);
+  const model = useMemo(() => simulationEnabled ? modeledCandles(range, spotNow) : [], [range, simulationEnabled, spotNow]);
 
   useEffect(() => {
     if (sample) return;
@@ -203,7 +220,7 @@ function ExternalOrSampleTerminal({ id }: { id: string }) {
 
   const modelEnabled = sample && simulationEnabled;
   const title = sample ? 'CFLOW / USDC' : market ? market.token_x.symbol + ' / ' + market.token_y.symbol : 'Market detail';
-  const statusText = sample ? modelEnabled ? 'Simulation · local model, nothing settles on-chain' : 'Not connected · native markets aren’t live yet' : 'Meteora index · read only, not settlement evidence' + (receivedAt ? ' · ' + new Date(receivedAt).toLocaleTimeString() : '');
+  const statusText = sample ? modelEnabled ? 'Simulation: a local model, nothing settles on-chain' : 'Native markets aren’t live yet' : 'Meteora index, read only' + (receivedAt ? ', updated ' + new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' }).format(receivedAt) : '');
   return <TerminalFrame
     mark={sample ? <BrandMark className="market-mark native" size={36} /> : <span className="market-mark"><Coins size={20} aria-hidden="true" /></span>}
     title={title}
@@ -222,8 +239,8 @@ function ExternalOrSampleTerminal({ id }: { id: string }) {
       { label: 'Holders', value: market?.token_x.holders !== undefined ? market.token_x.holders.toLocaleString() : '—' },
       { label: 'Trading', value: 'Read only' },
     ]}
-    chart={<>{error && <Notice error>{error} <button className="text-link" type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></Notice>}{loading ? <section className="panel chart-panel"><Skeleton rows={5} /></section> : <PriceChart quote={sample ? "USDC" : market?.token_y?.symbol ?? "quote"} supply={sample ? 1e9 : undefined} intervals={sample ? undefined : ["5m", "15m", "1h", "1d"]} sample={sample} unavailable={sample && !simulationEnabled} data={sample ? model : live} range={range} onRange={setRange} />}</>}
-    tabs={['Activity', 'Holders', 'Security']} tab={tab} onTab={setTab}
+    chart={<>{error && <Notice error>{error} <button className="text-link" type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></Notice>}{loading ? <section className="panel chart-panel"><Skeleton rows={5} /></section> : <PriceChart quote={sample ? "USDC" : market?.token_y?.symbol ?? "quote"} supply={sample ? 1e9 : undefined} intervals={sample ? undefined : ["5m", "15m", "1h", "1d"]} sample={sample} unavailable={sample && !simulationEnabled} data={sample ? model : live} range={range} onRange={setRange} empty={sample && !simulationEnabled ? <Empty title="CFLOW isn’t trading yet">Native markets open after the contracts are audited and deployed. Turn on Simulation to try the terminal with sample data.<button type="button" className="button button-secondary" onClick={() => setSimulationEnabled(true)}>Turn on Simulation</button></Empty> : undefined} />}</>}
+    tabs={TERMINAL_TABS} tab={tab} onTab={setTab}
     panel={tab === 'Activity' ? <TerminalActivity native={sample} id={id} receipts={snapshot?.history.filter(item => ['buy', 'sell', 'graduate'].includes(item.action)) ?? []} /> :
       tab === 'Holders' ? <dl className="quote-details padded"><div><dt>Base mint holder count</dt><dd>{!sample && market?.token_x.holders !== undefined ? market.token_x.holders.toLocaleString() : 'Unavailable'}</dd></div><div><dt>Source</dt><dd>{sample ? 'No issued mint' : 'Meteora index'}</dd></div></dl> :
       <div className="padded"><h3>{sample ? 'Native authorization policy' : 'External market'}</h3><p className="muted">{sample ? modelEnabled ? 'Protected and Session modes cover the sample vault. The same policy identifier is carried into the model AMM.' : 'Native enforcement is not connected in this browser. No protection or successful execution is implied.' : 'Counterflow has no verified protected route for this pool.'}</p><a className="text-link" href="/vault">Review Vault policy</a></div>}

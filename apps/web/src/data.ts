@@ -46,11 +46,12 @@ export async function getCandles(address: string, range: string, signal: AbortSi
     .filter((row, index, rows) => !index || row.timestamp > rows[index - 1].timestamp);
 }
 
-export function modeledCandles(range: string): Candle[] {
+/** Sample candles for Simulation. `endPrice` rescales the series so its last close equals the model's current spot, keeping the chart and the header in agreement. */
+export function modeledCandles(range: string, endPrice?: number): Candle[] {
   const interval = ({ '1s': 1, '5s': 5, '15s': 15, '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '1d': 86400 } as Record<string, number>)[range] ?? 3600;
-  const first = Math.floor(Date.UTC(2026, 0, 8) / 1000 / interval) * interval;
+  const first = (Math.floor(Date.now() / 1000 / interval) - 63) * interval;
   let last = .000005;
-  return Array.from({ length: 64 }, (_, index) => {
+  const series = Array.from({ length: 64 }, (_, index) => {
     const wave = Math.sin(index * .43) * .00000073 + Math.sin(index * 1.67) * .00000042;
     const close = .0000056 + index * .00000015 + wave;
     const candle = {
@@ -62,4 +63,6 @@ export function modeledCandles(range: string): Candle[] {
     last = close;
     return candle;
   });
+  const scale = endPrice && Number.isFinite(endPrice) && endPrice > 0 ? endPrice / series[series.length - 1].close : 1;
+  return scale === 1 ? series : series.map(row => ({ ...row, open: row.open * scale, high: row.high * scale, low: row.low * scale, close: row.close * scale }));
 }

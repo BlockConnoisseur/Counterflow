@@ -7,12 +7,14 @@ import { Select, Skeleton } from './effects.tsx';
 import { loadRewardConfiguration, type RewardConfiguration } from './rewards-data.ts';
 import { executeNativeTrade, graduateNativeMarket, readNativeTradingState, reviewNativeTrade, type NativeTradeReview, type NativeTradingState } from './native-security.ts';
 import { CredentialPanel, useNativeCredential } from './native-vault.tsx';
+import { TICKET_SIDE_EVENT } from './terminal-frame.tsx';
 
 export function NativeTrade({ baseMint, quoteMint, symbol, quoteSymbol }: { baseMint: string; quoteMint: string; symbol: string; quoteSymbol: string }) {
   const app = useApp(), wallet = app.wallet;
   const [configuration, setConfiguration] = useState<RewardConfiguration>(), [state, setState] = useState<NativeTradingState>();
   const [side, setSide] = useState<'buy' | 'sell'>('buy'), [amount, setAmount] = useState(''), [slippage, setSlippage] = useState('50');
   const [review, setReview] = useState<NativeTradeReview>(), [error, setError] = useState('');
+  useEffect(() => { const on = (event: Event) => { const next = (event as CustomEvent).detail; if (next === 'buy' || next === 'sell') { setSide(next); setReview(undefined); } }; window.addEventListener(TICKET_SIDE_EVENT, on); return () => window.removeEventListener(TICKET_SIDE_EVENT, on); }, []);
   const [graduation, setGraduation] = useState<NativeTradingState>();
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [refresh, setRefresh] = useState(0);
   const generation = useRef(0), pending = useRef(false);

@@ -8,7 +8,8 @@ import { Address, Empty, Notice } from './ui.tsx';
 import { Skeleton } from './effects.tsx';
 import { PriceChart } from './markets.tsx';
 import { NativeTrade } from './native-trade.tsx';
-import { TerminalFrame } from './terminal-frame.tsx';
+import { TerminalFrame, useTerminalTab } from './terminal-frame.tsx';
+const TERMINAL_TABS = ['Activity', 'Holders', 'Security'];
 import { indexedAmount, useNativeData, type IndexedCandle, type IndexedHolding, type IndexedMarket, type IndexedTrade } from './native-data.ts';
 import { NativeSource as Source, nativeMarketStages as stages, nativeTokenSymbol as tokenSymbol, nativeQuoteSymbol as quoteSymbol } from './native-source.tsx';
 
@@ -26,7 +27,7 @@ function MarketHolders({ market }: { market: string }) {
 }
 export function NativeTerminal({ id }: { id: string }) {
   const feed = useNativeData<IndexedMarket>('/markets/' + id);
-  const [range, setRange] = useState('1h'), [tab, setTab] = useState('Activity');
+  const [range, setRange] = useState('1h'), [tab, setTab] = useTerminalTab(TERMINAL_TABS);
   const interval = ({ '1s': 1, '5s': 5, '15s': 15, '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '1d': 86400 } as Record<string, number>)[range];
   const candles = useNativeData<IndexedCandle[]>('/markets/' + id + '/candles?interval=' + interval + '&limit=200');
   const market = feed.data?.data && !Array.isArray(feed.data.data) ? feed.data.data : undefined;
@@ -46,7 +47,7 @@ export function NativeTerminal({ id }: { id: string }) {
       { label: 'Trading fee', value: '1.5%' },
     ]}
     chart={<>{candles.loading ? <section className="panel chart-panel"><Skeleton rows={5} /></section> : <PriceChart supply={market ? Number(market.supply) / 1e6 : undefined} quote={market ? quoteSymbol(market) : "quote"} source="Finalized native candles" sample={false} data={chart} range={range} onRange={setRange} unavailable={!chart.length} />}{candles.error && <Notice error>{candles.error}</Notice>}</>}
-    tabs={['Activity', 'Holders', 'Security']} tab={tab} onTab={setTab}
+    tabs={TERMINAL_TABS} tab={tab} onTab={setTab}
     panel={tab === 'Activity' ? <MarketActivity market={id} /> : tab === 'Holders' ? <MarketHolders market={id} /> : <div className="padded"><h3>Independent vault authorization</h3><p>Native protected trades require the enrolled credential as well as the wallet signature. Funds held outside the protected profile do not receive that protection.</p><a className="text-link" href="/vault">Manage vault</a></div>}
     ticket={market ? <NativeTrade baseMint={address(market.baseMint)} quoteMint={address(market.quoteMint)} symbol={tokenSymbol(market)} quoteSymbol={quoteSymbol(market)} /> : <aside className="panel trade-ticket"><Empty title="Market is not indexed">Trading requires a verified market account. Check the indexer before continuing.</Empty></aside>}
     info={market ? [
