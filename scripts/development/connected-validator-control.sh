@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Start, crash or stop the loopback solana-test-validator used by run-connected-validator.sh.
-#   start  launch on the existing ledger (a fresh ledger directory gets a new genesis), wait for health
-#   crash  SIGKILL without shutdown, to model a node failure in the middle of a submission
-#   stop   SIGTERM and wait
+# Start, restart or stop the loopback solana-test-validator used by run-connected-validator.sh.
+#   start    launch on the existing ledger (a fresh ledger directory gets a new genesis), wait for health
+#   restart  graceful exit through the validator admin RPC, then start on the same ledger
+#   stop     SIGTERM and wait
+# A SIGKILL'd single-node test validator was observed to serve account state older than its own
+# signature history after restart (CI runs 47726499745, 47727121403), so hard-kill is not used as a
+# gate: cluster finality does not depend on one node's local durability.
 # Required environment: CONNECTED_RUN (run directory with sbf/ and ledger/), RPC_PORT, AGAVE_BIN on PATH.
 set -euo pipefail
 
@@ -38,12 +41,19 @@ case "${1:-}" in
       sleep 0.5
     done
     tail -50 "$run/validator.log"; echo "validator did not become healthy" >&2; exit 1 ;;
-  crash)
+  restart)
     running || { echo "validator not running" >&2; exit 1; }
-    pid="$(cat "$pidfile")"; kill -KILL "$pid"; wait_gone "$pid"; rm -f -- "$pidfile"
-    echo "=== crashed (SIGKILL) $(date -u +%FT%TZ) ===" >> "$run/validator.log" ;;
+    pid="$(cat "$pidfile")"
+    admin="$(command -v agave-validator || command -v solana-validator || true)"
+    if [[ -n "$admin" ]] && "$admin" --ledger "$run/ledger" exit --force >> "$run/validator.log" 2>&1; then
+      echo "=== graceful exit via $(basename "$admin") admin RPC $(date -u +%FT%TZ) ===" >> "$run/validator.log"
+    else
+      echo "=== admin exit unavailable; SIGTERM $(date -u +%FT%TZ) ===" >> "$run/validator.log"; kill -TERM "$pid"
+    fi
+    wait_gone "$pid"; rm -f -- "$pidfile"
+    exec bash "$0" start ;;
   stop)
     if running; then pid="$(cat "$pidfile")"; kill -TERM "$pid"; wait_gone "$pid" || kill -KILL "$pid"; fi
     rm -f -- "$pidfile" ;;
-  *) echo "usage: $0 start|crash|stop" >&2; exit 2 ;;
+  *) echo "usage: $0 start|restart|stop" >&2; exit 2 ;;
 esac

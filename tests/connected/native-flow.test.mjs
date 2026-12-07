@@ -4,10 +4,11 @@
 // compiled into the vault via COUNTERFLOW_REWARD_PUBLISHER. Writes evidence to COUNTERFLOW_EVIDENCE.
 // Source requirements: checklist items 2 (v1 envelopes on a real runtime), 4 (connected flow),
 // 7 (hook/permit enforcement, replay, rollback) and 10 (reward publish/claim reconciliation).
-// COUNTERFLOW_VALIDATOR_CONTROL=<connected-validator-control.sh> is required: the flow crashes the
-// validator right after a broadcast and restarts it on the same ledger.
+// COUNTERFLOW_VALIDATOR_CONTROL=<connected-validator-control.sh> is required: the flow restarts the
+// validator on the same ledger.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
@@ -43,7 +44,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const json = value => JSON.stringify(value, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
 // Same bounded retry as the client transport: only reads whose connection failed before any response
-// (a pooled socket to the crashed validator); never sends, HTTP or JSON-RPC errors.
+// (a pooled socket to a restarted validator); never sends, HTTP or JSON-RPC errors.
 async function raw(method, params) {
   let response;
   for (let attempt = 0; ; attempt++) {
@@ -387,63 +388,78 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   assert.deepEqual(decodeHolderClaim(epoch, holder.address, receipt, await account(receipt)), { quote: q, base: b });
   await rejected('duplicate holder claim', holder, [await claimHolderRewards(h.a, end, q, b, [sibling])]);
 
-  // 11. Interrupted submission: the validator is killed right after a broadcast and restarted on the
-  // same ledger. Recovery follows the client's reconcile rules (native-client.ts): never resend; read
-  // the signature status; declare expiry only once the confirmed block height passes the lifetime's
-  // lastValidBlockHeight, then check status once more. A lagging node cannot expire an order early.
-  const control = process.env.COUNTERFLOW_VALIDATOR_CONTROL;
-  assert.ok(control, 'COUNTERFLOW_VALIDATOR_CONTROL is required: crash and restart recovery are part of this flow');
-  await waitFor(evidence.stages.at(-1).signature, 'finalized');
-  const durable = await snapshot();
-  const durableSlot = BigInt(await raw('getSlot', [{ commitment: 'finalized' }]));
+  // 11a. Interrupted submission: a loopback proxy forwards the client's sendTransaction to the
+  // validator and then drops the response, so the client cannot know whether it was accepted.
+  // The client path must report submission-unknown without a duplicate send, and recovery follows
+  // the client's reconcile rules (native-client.ts): read the signature status; declare expiry only
+  // once the confirmed block height passes lastValidBlockHeight, then check status once more.
+  let proxiedSends = 0;
+  const upstream = new URL(endpoint);
+  const proxy = createServer((request, response) => {
+    let body = '';
+    request.on('data', chunk => { body += chunk; });
+    request.on('end', async () => {
+      const forwarded = await fetch(upstream, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+      const text = await forwarded.text();
+      if (JSON.parse(body).method === 'sendTransaction') { proxiedSends++; request.socket.destroy(); return; }
+      response.setHeader('content-type', 'application/json'); response.end(text);
+    });
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  const preInterrupt = await snapshot();
   const pending = await order(h, 'sell', (await tokenAmount(h.a.baseUser)) / 10n);
   const pendingLife = await freshLifetime();
   const pendingSigned = await signWith(holder, compileNativeV1(holder.address, [pending.built.instruction(pending.proof)], pendingLife));
-  const pendingWire = getBase64EncodedWireTransaction(pendingSigned);
-  const submitted = await rpc.submit(pendingSigned);
-  assert.notEqual(submitted.status, 'simulation-failed', 'interrupted order passes preflight');
+  let submitted;
+  try { submitted = await createLocalNativeRpc(`http://127.0.0.1:${proxy.address().port}/`, genesis).submit(pendingSigned); }
+  finally { proxy.close(); proxy.closeAllConnections(); }
+  assert.equal(submitted.status, 'submission-unknown', 'a dropped send response is reported as unknown, never as success');
+  assert.equal(proxiedSends, 1, 'the client sent the interrupted order exactly once');
   const pendingSig = submitted.signature;
-  execFileSync('bash', [control, 'crash'], { stdio: 'inherit' });
-  execFileSync('bash', [control, 'start'], { stdio: 'inherit' });
-  assert.equal(await raw('getGenesisHash', []), genesis, 'restart keeps the same ledger and genesis');
-  let caughtUp = false;
-  for (let i = 0; i < 240 && !caughtUp; i++) {
-    caughtUp = BigInt(await raw('getSlot', [{ commitment: 'finalized' }])) >= durableSlot;
-    if (!caughtUp) await sleep(500);
-  }
-  assert.ok(caughtUp, `restarted node must recover its pre-crash finalized slot ${durableSlot}`);
-  assert.ok(await landed(evidence.stages.at(-1).signature), 'the last pre-crash finalized stage is still served');
   let interruption, lookups = 0;
   for (;;) {
     assert.ok(++lookups < 600, 'interrupted order never resolved');
     const st = await rpc.status(pendingSig);
     if (st?.err) assert.fail(`interrupted order failed on chain: ${json(st.err)}`);
     if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) { interruption = 'landed'; break; }
-    if (!st && await rpc.blockHeight() > pendingLife.lastValidBlockHeight) {
-      const last = await rpc.status(pendingSig);
-      if (!last) { interruption = 'expired'; break; }
-    }
+    if (!st && await rpc.blockHeight() > pendingLife.lastValidBlockHeight && !(await rpc.status(pendingSig))) { interruption = 'expired'; break; }
     await sleep(500);
   }
-  if (interruption === 'landed') {
-    assert.equal((await h.profile()).nonce, durable.nonce + 1n, 'interrupted order consumed one nonce');
-    assert.deepEqual(await market(), pending.quote.next, 'interrupted order applied exactly once');
-    assert.equal(await tokenAmount(h.a.baseUser), durable.base - pending.quote.input);
-    assert.equal(await tokenAmount(h.a.quoteUser), durable.quote + pending.quote.output);
-    evidence.extraTrades.push(pendingSig);
-  } else {
-    assert.deepEqual(await snapshot(), durable, 'an expired, never-landed submission left no effect');
-    await settle('AMM sell re-signed after expired interrupted submission', h, await order(h, 'sell', (await tokenAmount(h.a.baseUser)) / 10n));
-  }
-  // A third party rebroadcasting the original bytes after recovery changes nothing.
+  assert.equal(interruption, 'landed', 'the validator accepted the forwarded order, so reconcile must find it');
+  assert.equal((await h.profile()).nonce, preInterrupt.nonce + 1n, 'interrupted order consumed one nonce');
+  assert.deepEqual(await market(), pending.quote.next, 'interrupted order applied exactly once');
+  assert.equal(await tokenAmount(h.a.baseUser), preInterrupt.base - pending.quote.input);
+  assert.equal(await tokenAmount(h.a.quoteUser), preInterrupt.quote + pending.quote.output);
+  evidence.extraTrades.push(pendingSig);
+  const pendingWire = getBase64EncodedWireTransaction(pendingSigned);
   const afterRecovery = await snapshot();
   await raw('sendTransaction', [pendingWire, { encoding: 'base64', skipPreflight: true, maxRetries: 0 }]).catch(() => {});
   await sleep(3000);
   assert.deepEqual(await snapshot(), afterRecovery, 'rebroadcasting the interrupted bytes after recovery executes nothing');
-  note('interrupted submission across validator crash and restart', { outcome: interruption, signature: pendingSig, lookups, durableSlot: String(durableSlot) });
+  note('interrupted submission reconciled without a duplicate send', { signature: pendingSig, sends: proxiedSends, lookups });
+
+  // 11b. Restart: graceful validator exit and restart on the same ledger. Finalized history and
+  // state must be unchanged and trading must resume.
+  const control = process.env.COUNTERFLOW_VALIDATOR_CONTROL;
+  assert.ok(control, 'COUNTERFLOW_VALIDATOR_CONTROL is required: the restart check is part of this flow');
+  await waitFor(pendingSig, 'finalized');
+  const durable = await snapshot();
+  const durableSlot = BigInt(await raw('getSlot', [{ commitment: 'finalized' }]));
+  const durableBlock = await raw('getBlock', [Number(durableSlot), { commitment: 'finalized', transactionDetails: 'none', rewards: false }]);
+  execFileSync('bash', [control, 'restart'], { stdio: 'inherit' });
+  assert.equal(await raw('getGenesisHash', []), genesis, 'restart keeps the same ledger and genesis');
+  let caughtUp = false;
+  for (let i = 0; i < 240 && !caughtUp; i++) {
+    caughtUp = BigInt(await raw('getSlot', [{ commitment: 'finalized' }])) >= durableSlot;
+    if (!caughtUp) await sleep(500);
+  }
+  assert.ok(caughtUp, `restarted node must recover its pre-restart finalized slot ${durableSlot}`);
+  const replayedBlock = await raw('getBlock', [Number(durableSlot), { commitment: 'finalized', transactionDetails: 'none', rewards: false }]);
+  assert.equal(replayedBlock.blockhash, durableBlock.blockhash, 'finalized history is unchanged across the restart');
+  assert.deepEqual(await snapshot(), durable, 'state after restart equals the pre-restart finalized state');
   const resumed = await settle('AMM buy after validator restart', h, await order(h, 'buy', 1n * SCALE));
   assert.ok(BigInt(resumed.slot) > durableSlot, 'post-restart order lands in a later slot');
-  note('trading resumed after restart on the same ledger', { slot: String(resumed.slot) });
+  note('graceful restart on the same ledger', { durableSlot: String(durableSlot), blockhash: durableBlock.blockhash, resumedSlot: String(resumed.slot) });
 
   // 12. Reconciliation: vault balances equal reserves plus unpaid fee liabilities.
   const final = decodeNativeRewards(h.a, await account(c.market));

@@ -4,8 +4,8 @@
 # 2. Generates a throwaway reward-publisher key, builds the vault with that key compiled in
 #    (never the public fixture) and the transfer hook, both SBPFv3 with locked dependencies.
 # 3. Starts a loopback-only solana-test-validator with both ELFs at their program IDs.
-# 4. Runs tests/connected/native-flow.test.mjs (including a validator crash and restart on the same
-#    ledger) and the indexer check, and writes evidence under target/connected/.
+# 4. Runs tests/connected/native-flow.test.mjs (including an interrupted submission and a validator
+#    restart on the same ledger) and the indexer check, and writes evidence under target/connected/.
 set -euo pipefail
 
 AGAVE_VERSION="${AGAVE_VERSION:-v4.3.2}"
@@ -48,14 +48,14 @@ export CONNECTED_RUN="$run" RPC_PORT
 control="$root/scripts/development/connected-validator-control.sh"
 : > "$run/validator.log"
 # Keep the node's own log tail (public chain data only) next to the evidence for diagnosis.
-trap 'bash "$control" stop || true; tail -n 400 "$run/ledger/validator.log" > "$run/validator-node.log" 2>/dev/null || true' EXIT
+trap 'bash "$control" stop || true; for f in "$run"/ledger/validator*.log; do [[ -f $f ]] && { echo "== $f"; head -n 150 "$f"; echo "..."; tail -n 150 "$f"; }; done > "$run/validator-node.log" 2>/dev/null || true' EXIT
 bash "$control" start
 rpc="http://127.0.0.1:$RPC_PORT/"
 solana -u "$rpc" feature status txv1aq4pp281K9um3tnPgkfX8UqtFT6wcVW3hNezGLL | tee "$run/feature-tx-v1.txt"
 grep -q "active" "$run/feature-tx-v1.txt" || { echo "Transaction V1 is not active on this validator" >&2; exit 1; }
 
 export COUNTERFLOW_RPC="$rpc" COUNTERFLOW_PUBLISHER_KEYPAIR="$publisher" COUNTERFLOW_EVIDENCE="$run/evidence.json"
-# The flow crashes and restarts the validator through this script (interrupted submission, restart).
+# The flow restarts the validator on the same ledger through this script.
 export COUNTERFLOW_VALIDATOR_CONTROL="$control"
 # Sequential: the indexer check consumes the flow's evidence and finalized blocks.
 node --test --test-reporter=spec tests/connected/native-flow.test.mjs 2>&1 | tee "$run/connected.log"
