@@ -445,7 +445,14 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   await waitFor(pendingSig, 'finalized');
   const durable = await snapshot();
   const durableSlot = BigInt(await raw('getSlot', [{ commitment: 'finalized' }]));
-  const durableBlock = await raw('getBlock', [Number(durableSlot), { commitment: 'finalized', transactionDetails: 'none', rewards: false }]);
+  // -32004 (block not yet available) is transient right after a root or a restart; retry only that.
+  const finalizedBlock = async target => {
+    for (let i = 0; ; i++) {
+      try { return await raw('getBlock', [Number(target), { commitment: 'finalized', transactionDetails: 'none', rewards: false }]); }
+      catch (error) { if (i >= 120 || !String(error.message).includes('-32004')) throw error; await sleep(500); }
+    }
+  };
+  const durableBlock = await finalizedBlock(durableSlot);
   execFileSync('bash', [control, 'restart'], { stdio: 'inherit' });
   assert.equal(await raw('getGenesisHash', []), genesis, 'restart keeps the same ledger and genesis');
   let caughtUp = false;
@@ -454,7 +461,7 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
     if (!caughtUp) await sleep(500);
   }
   assert.ok(caughtUp, `restarted node must recover its pre-restart finalized slot ${durableSlot}`);
-  const replayedBlock = await raw('getBlock', [Number(durableSlot), { commitment: 'finalized', transactionDetails: 'none', rewards: false }]);
+  const replayedBlock = await finalizedBlock(durableSlot);
   assert.equal(replayedBlock.blockhash, durableBlock.blockhash, 'finalized history is unchanged across the restart');
   assert.deepEqual(await snapshot(), durable, 'state after restart equals the pre-restart finalized state');
   const resumed = await settle('AMM buy after validator restart', h, await order(h, 'buy', 1n * SCALE));
