@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/bricolage-grotesque/standard.css';
 import '@fontsource/ibm-plex-mono/latin-400.css';
@@ -11,16 +11,33 @@ import { NativeDiscover } from './native-discover.tsx';
 import { Docs } from './docs.tsx';
 import './styles.css';
 import './space.css';
-const Discover = lazy(() => import('./markets.tsx').then(module => ({ default: module.Discover })));
-const Terminal = lazy(() => import('./markets.tsx').then(module => ({ default: module.Terminal })));
-const NativeTerminal = lazy(() => import('./native-markets.tsx').then(module => ({ default: module.NativeTerminal })));
-const Explorer = lazy(() => import('./workspace.tsx').then(module => ({ default: module.Explorer })));
-const Launch = lazy(() => import('./workspace.tsx').then(module => ({ default: module.Launch })));
-const Portfolio = lazy(() => import('./workspace.tsx').then(module => ({ default: module.Portfolio })));
-const Protocol = lazy(() => import('./workspace.tsx').then(module => ({ default: module.Protocol })));
-const SettingsPage = lazy(() => import('./workspace.tsx').then(module => ({ default: module.SettingsPage })));
-const Vault = lazy(() => import('./workspace.tsx').then(module => ({ default: module.Vault })));
-const Rewards = lazy(() => import('./rewards.tsx').then(module => ({ default: module.Rewards })));
+// A code-split page that renders directly once its module is loaded. React throttles a
+// Suspense reveal by ~300ms, so a page that suspends always feels late; a preloaded one never suspends.
+function route<M, P extends object>(load: () => Promise<M>, pick: (module: M) => ComponentType<P>) {
+  let loaded: ComponentType<P> | null = null;
+  const preload = () => load().then(module => { loaded = pick(module); return { default: loaded }; });
+  const Lazy = lazy(preload);
+  const Route = (props: P) => { const [View] = useState<ComponentType<P>>(() => loaded ?? Lazy); return <View {...props} />; };
+  routeLoaders.push(preload);
+  return Route;
+}
+const routeLoaders: Array<() => Promise<unknown>> = [];
+const Discover = route(() => import('./markets.tsx'), module => module.Discover);
+const Terminal = route(() => import('./markets.tsx'), module => module.Terminal);
+const NativeTerminal = route(() => import('./native-markets.tsx'), module => module.NativeTerminal);
+const Explorer = route(() => import('./workspace.tsx'), module => module.Explorer);
+const Launch = route(() => import('./workspace.tsx'), module => module.Launch);
+const Portfolio = route(() => import('./workspace.tsx'), module => module.Portfolio);
+const Protocol = route(() => import('./workspace.tsx'), module => module.Protocol);
+const SettingsPage = route(() => import('./workspace.tsx'), module => module.SettingsPage);
+const Vault = route(() => import('./workspace.tsx'), module => module.Vault);
+const Rewards = route(() => import('./rewards.tsx'), module => module.Rewards);
+// Warm every route chunk once the first page is idle, so later navigation never waits on a download.
+const warmRoutes = () => { routeLoaders.forEach(load => void load()); };
+if (typeof window !== 'undefined') {
+  const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+  if (idle) idle(warmRoutes, { timeout: 2000 }); else setTimeout(warmRoutes, 1200);
+}
 
 const pageMetadata: Record<string, [string, string]> = {
   '/': ['Counterflow — Value flows forward. Verification flows back.', 'Independent authorization and native market infrastructure on Solana. Explore Counterflow’s trading and security model.'],

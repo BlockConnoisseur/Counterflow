@@ -44,3 +44,26 @@
 .handbook-mobile-topics { display: none; }
 @media (max-width: 1200px) { .handbook-layout { grid-template-columns: 205px minmax(0,1fr); gap: 20px; }.handbook-contents { display: none; } }
 @media (max-width: 760px) { .handbook-layout { grid-template-columns: minmax(0,1fr); gap: 18px; }.handbook-sidebar { position: static; max-height: none; overflow: visible; }.handbook-sidebar .search-box { margin-bottom: 12px; }.handbook-mobile-topics { display: block; }.handbook-topics { display: none; }.handbook-topics.searching { display: grid; margin-top: 18px; max-height: 320px; overflow-y: auto; }.handbook-article { padding: 22px 18px; }.handbook-prose { font-size: 15px; }.handbook-meta { font-size: 12px; gap: 8px; }.handbook-prose h3 { font-size: 21px; } }
+
+/* Alignment pass: one article width, 4px rhythm, sidebar edges flush. */
+.handbook-meta,.handbook-pagination,.handbook-prose { max-width: 742px; }
+.handbook-meta { margin-bottom: 24px; }
+.handbook-prose p { margin-bottom: 16px; }
+.handbook-prose h3 { margin: 40px 0 12px; }
+.handbook-prose ul { margin: 12px 0 24px; }
+.handbook-prose li { margin-block: 8px; }
+.handbook-prose .table-frame { margin: 24px 0; border-color: var(--line-soft); }
+.handbook-prose .table-frame thead th { border-top: 0; }
+.handbook-prose .table-frame :is(th,td) { padding: 12px 16px; }
+.handbook-pagination { margin-top: 40px; padding-top: 24px; border-top-color: var(--line-soft); }
+.handbook-topics { padding-right: 0; }
+.handbook-topics h2 { padding-left: 13px; }
+.handbook-sidebar .search-box { padding: 0 12px; }
+.handbook-layout { gap: 24px; }
+.handbook-contents { padding-top: 44px; }
+.handbook-contents a { min-height: 36px; display: flex; align-items: center; padding-block: 0; }
+@media (max-width: 760px) {
+  .handbook-layout { gap: 16px; }
+  .handbook-sidebar .search-box { margin-bottom: 8px; }
+  .handbook-article { padding: 20px; }
+}

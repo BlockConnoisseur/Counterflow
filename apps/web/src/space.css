@@ -1069,3 +1069,200 @@ body::before { animation: atmosphere-breathe 48s ease-in-out infinite; will-chan
 }
 .cf-term .trade-ticket form > .mode-note { margin-top: calc(var(--item) - var(--group)) !important; }
 @media (max-width: 540px) { .cf-term .chart-workspace { grid-template-columns: minmax(0,1fr); } .cf-term .chart-canvas-wrap { grid-column: 1 / -1; } }
+
+/* ── Alignment system (page-by-page audit, Dec 2026) ─────────────────────────────
+   One panel inset (--pi), one gap between panels (--pg), one header rhythm.
+   Every panel's first line of text sits --pi from its rim, whatever its type. */
+:root { --pi: 24px; --pg: 24px; }
+@media (max-width: 820px) { :root { --pi: 20px; --pg: 16px; } }
+@media (max-width: 540px) { :root { --pi: 16px; --pg: 12px; } }
+
+.page-wrap:not(.cf-term) .form-panel { padding: var(--pi); }
+.page-wrap:not(.cf-term) :is(.workspace-grid,.portfolio-lower,.settings-grid,.form-grid,.handbook-layout) { gap: var(--pg); }
+.page-wrap:not(.cf-term) > :is(.tabs,.toolbar,.source-details,.lifecycle-grid,.lifecycle-tabs,.panel,section.panel,.workspace-grid,.portfolio-summary,.portfolio-lower,.notice,.settings-grid,.form-grid) { margin-block: 0 var(--pg); }
+.rewards-page > .panel { margin-bottom: var(--pg); }
+.portfolio-summary { margin-bottom: var(--pg); }
+.portfolio-summary > section { padding: var(--pi); }
+
+/* Panels with flush content (tables, ledgers): header and rows share the panel inset. */
+.panel > .region-head.padded { padding: calc(var(--pi) - 4px) var(--pi); margin: 0; align-items: center; min-height: 64px; }
+.panel > .region-head.padded h2 { font-size: 17px; line-height: 1.25; }
+.form-panel .region-head h2 { font-size: 17px; line-height: 1.25; }
+.portfolio-lower > .panel > .tabs { padding: 12px var(--pi); border-bottom: 1px solid var(--line-soft); }
+.portfolio-lower > .panel > .source-line { padding: 14px var(--pi) 10px; }
+.portfolio-lower .table-frame :is(th,td):first-child { padding-left: var(--pi); }
+.portfolio-lower .table-frame :is(th,td):last-child { padding-right: var(--pi); }
+
+/* Page header: title block and its action share one centre line. */
+.page-header { align-items: center; margin-block: 32px var(--pg); }
+.page-header > :last-child:not(:first-child) { flex: 0 0 auto; }
+@media (max-width: 820px) { .page-header { margin-block: 24px var(--pg); } }
+
+/* Marketing top bar: same pill geometry as the app nav, so hover never crowds a neighbour. */
+.marketing-topbar .desktop-nav { gap: 2px; }
+.marketing-topbar .desktop-nav a { padding-inline: 14px; min-height: 40px; justify-content: center; }
+.marketing-topbar .desktop-nav a:hover { background: linear-gradient(180deg,#ffffff14,#ffffff06); box-shadow: inset 0 1px 0 #ffffff1f,inset 0 0 0 1px #ffffff0d; color: var(--text); }
+:root[data-theme='light'] .marketing-topbar .desktop-nav a:hover { background: #ffffffb3; box-shadow: inset 0 0 0 1px #1e37331a; }
+
+/* Terminal header: identity icons are bare glyphs, not boxed buttons. */
+.cf-term .term-head .market-mark { border-color: transparent; background: transparent; box-shadow: none; }
+.cf-term .term-head .icon-button { background: transparent; border-color: transparent; box-shadow: none; color: var(--muted); }
+.cf-term .term-head .icon-button:hover { background: #ffffff0f; color: var(--text); }
+.cf-term .term-head .icon-button[aria-pressed='true'] { color: var(--art-ink, var(--text)); }
+
+/* One hairline colour inside surfaces. */
+.divider,.upload-zone,.token-preview .market-mark,.faq-list details,.footer-base,.mode-card-echo { border-color: var(--line-soft); }
+.metric-strip > div + div,.metric-strip > div:nth-child(n + 3) { border-color: var(--line-soft); }
+.carousel-controls .icon-button { border-color: transparent; }
+
+/* Vault metric strip joins the glass family. */
+.metric-strip { background: var(--cg-fill); border-color: var(--line-soft); box-shadow: var(--glass-depth); margin-bottom: var(--pg); }
+.metric-strip > div { padding: 18px var(--pi); }
+
+/* Form panel rhythm on the 4px grid. */
+.region-head { margin-bottom: 16px; }
+.form-panel .region-head { margin-bottom: 16px; align-items: center; }
+.region-head > .tag { flex: 0 0 auto; }
+.region-head > svg { width: 20px; height: 20px; }
+.divider { margin-block: 24px; }
+.form-panel > :last-child { margin-bottom: 0; }
+.upload-zone,.token-preview .market-mark,.token-preview img { border-radius: 10px; }
+.select-trigger { min-height: 46px; padding: 10px 14px; border-radius: 10px; }
+.field > span:first-child { font-size: 14px; font-weight: 570; color: var(--text); }
+.launch-preview .quote-details > div { grid-template-columns: max-content minmax(0,1fr); gap: 16px; }
+.launch-layout { max-width: none; }
+.launch-layout .form-grid { gap: var(--pg); grid-template-columns: minmax(0,1.5fr) minmax(0,1fr); }
+@media (max-width: 540px) { .form-panel > .button-row > .button { flex: 1 1 100%; } }
+
+/* Portfolio: tabs sit inside the panel, columns don't stretch empty space. */
+.portfolio-lower { align-items: start; }
+.portfolio-lower > .panel > .tabs.seg { margin: var(--pi) var(--pi) 0; padding: 4px; border-bottom: 0; width: max-content; }
+.portfolio-lower > .panel > .source-line { padding: 16px var(--pi) 12px; }
+.seg > :is(button,a) { padding-inline: 14px; }
+@media (min-width: 761px) { .reward-navigation.seg { width: max-content; } }
+
+/* Shell: one edge for header, content and footer. */
+@media (min-width: 1280px) { :root { --gutter: 44px; } }
+.app-topbar { margin-inline: var(--gutter); }
+.app-topbar .header-actions { gap: 12px; }
+.app-topbar .header-actions > :is(.mock-data-toggle,.global-search,.button-wallet,.menu-trigger) { height: 44px; min-height: 44px; }
+.app-topbar .button-wallet { padding-block: 0; }
+.app-topbar .menu-trigger { width: 44px; }
+.global-search { border-radius: 999px; }
+.marketing-topbar .topbar-inner { display: grid; grid-template-columns: 1fr auto 1fr; }
+.marketing-topbar .desktop-nav { margin-inline: 0; }
+.marketing-topbar .header-actions { justify-self: end; }
+.page-header h1 { margin-top: 0; }
+
+/* Landing rhythm. */
+.space-hero-copy { padding-block: 32px; }
+.launch-story,.questions > div { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+.market-preview { border-radius: 24px; }
+.market-preview .empty,.preview-more { padding-inline: 28px; }
+.markets-section { border-block: 0; }
+.faq-list { border-top: 1px solid var(--line-soft); }
+.questions h2 { margin-top: 0; }
+@media (max-width: 480px) {
+  .preview-table-head,.market-preview .empty,.preview-more { padding-inline: 16px; }
+  .market-preview,.mode-card.spotlight-card,.mode-card-echo { border-radius: 16px; }
+  .sequence-track { gap: 4px; } .sequence-track small { font-size: 11px; }
+}
+
+/* Discover feed. */
+.discover-page .lifecycle-column { border-radius: 16px; }
+.empty-mark { border-radius: 12px; }
+.lifecycle-grid { gap: 12px; }
+.token-feed-row { padding: 12px 16px; }
+.lifecycle-column > header .tag { min-width: 24px; height: 24px; justify-content: center; font-variant-numeric: tabular-nums; }
+.token-row-title { min-height: 32px; align-items: center; }
+.token-row-title .icon-button { width: 32px; height: 32px; min-width: 32px; margin-block: 0; }
+@media (max-width: 760px) {
+  .lifecycle-tabs.seg { border-radius: 14px; }
+  .lifecycle-column { border-top-width: 1px; border-radius: 16px; }
+  .lifecycle-tabs + .lifecycle-grid { border-radius: 0; }
+  .tabs-scroll { mask-image: linear-gradient(90deg,#000 calc(100% - 32px),transparent); }
+  .token-row-title .icon-button { width: 44px; height: 44px; min-width: 44px; }
+}
+
+/* Rims: one edge per surface. The rim sits on the 1px border box, the top bar drops its second line. */
+.panel::before { inset: -1px; }
+.app-topbar { border-color: transparent; }
+.region-head { align-items: center; }
+.mobile-nav { border-top-color: var(--line-soft); }
+@media (max-width: 420px) { .app-topbar .button-wallet { width: 44px; padding: 6px; justify-content: center; } }
+
+/* Protocol metric strip: rows align values on one baseline. */
+.metric-strip > div { grid-template-rows: 1fr auto; }
+.metric-strip strong { align-self: end; }
+.progress-label { margin: 16px 0 8px; }
+.quote-details { margin-block: 12px; }
+
+/* Explorer: search and its action share one shape. */
+.explorer-search { margin-bottom: var(--pg); gap: 12px; }
+.explorer-search .search-box { border-radius: 999px; padding-inline: 16px; }
+@media (max-width: 760px) { .explorer-search { flex-wrap: wrap; } .explorer-search .button { flex: 1 1 100%; } }
+
+/* Rewards / creator. */
+.reward-explanation { gap: var(--pg); margin-block: 0 var(--pg); }
+.reward-explanation h2 svg { display: none; }
+.rewards-page .section-heading { margin-bottom: 12px; }
+@media (max-width: 540px) { .rewards-page .button-row > .button { flex: 1 1 100%; } }
+
+/* Settings. */
+.setting-row .toggle-control { margin-right: -6px; }
+.simulation-settings { grid-column: 1 / -1; }
+
+/* ── Responsiveness pass ─────────────────────────────────────────────────────────
+   Live backdrop blur under an animated canvas re-blurs every glass surface on every
+   frame, and input queues behind that GPU work. Panels keep their glass fill and rim
+   without the live blur; only the top bar and dialogs blur. */
+:is(.panel,.lifecycle-column,.market-preview,.portfolio-summary,.select-menu,.security-visual.spotlight-card,.mode-card.spotlight-card,.metric-strip) { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+:is(.panel,.lifecycle-column,.market-preview,.portfolio-summary,.metric-strip) { background: linear-gradient(181deg,#0000001a 4%,#ffffff08),#0c1b20e0; }
+:root[data-theme='light'] :is(.panel,.lifecycle-column,.market-preview,.portfolio-summary,.metric-strip) { background: #ffffffe6; }
+.nebula-field { mix-blend-mode: normal; opacity: .62; }
+body::before { animation: none; will-change: auto; }
+.app-main { animation: none; }
+/* Hover and press answer immediately. */
+button,.button,.desktop-nav a,.dialog-nav a,.icon-button,.handbook-topics a,a { transition-duration: 0s, 0s, 0s, 100ms; }
+.button:hover:not(:disabled):not([aria-disabled='true']) { transform: none; }
+:is(.panel,.lifecycle-column,.market-preview,.portfolio-summary)::after { transition: none; }
+
+/* Nav labels read at 14px. */
+.app-topbar .desktop-nav a,.marketing-topbar .desktop-nav a { font-size: 14px; }
+
+/* ── Shell + terminal audit ──────────────────────────────────────────────────── */
+.app-topbar .topbar-inner { padding-inline: 15px 11px; }
+.app-topbar .desktop-nav a,.app-topbar .desktop-nav.seg::after { border-radius: 999px; }
+:is(.lifecycle-column,.market-preview,.portfolio-summary,dialog,.select-menu,.app-topbar)::before { inset: -1px; }
+@media (max-width: 420px) {
+  .app-topbar { margin-inline: 12px; }
+  .app-topbar .topbar-inner { gap: 8px; padding-inline: 11px; }
+  .app-topbar .header-actions { gap: 4px; }
+}
+@media (max-width: 359px) { .app-topbar .mock-data-toggle > :not(.toggle-track) { display: none; } }
+.mobile-nav { padding: 4px 8px max(4px, env(safe-area-inset-bottom)); }
+.mobile-nav a { min-height: 50px; }
+
+/* Terminal: flush to the bar, no doubled lines, labels above values. */
+body:has(.cf-term) .app-topbar { margin-inline: 12px; }
+body:has(.cf-term) .app-footer { margin-top: 0; border-top: 0; padding-inline: 16px; }
+.cf-term .term-panel th { border-top: 0; }
+.cf-term .term-price { display: flex; flex-direction: column-reverse; }
+.cf-term .chart-bottom { gap: 2px; }
+.cf-term .chart-bottom button { min-height: 32px; }
+.cf-term .chart-commandbar .chart-divider { margin-inline: 6px; }
+.cf-term .settings-toggle { border-top: 0; }
+.cf-term .mode-label .select-trigger { border-radius: 12px; }
+.cf-term .preset-row button { border-radius: 10px; }
+.cf-term .chart-tools { gap: 4px; }
+.cf-term .chart-tools button { width: 34px; height: 34px; margin-inline: auto; }
+@media (max-width: 820px) {
+  .cf-term .term-mobile-bar { bottom: calc(59px + env(safe-area-inset-bottom)); padding: 8px var(--inset); }
+  .cf-term .term-status { padding-block: 8px; row-gap: 4px; }
+}
+
+/* Dialogs: one left edge, no touching rows. */
+.wallet-option { padding-inline: 14px; margin-bottom: 16px; }
+.dialog-nav { margin-bottom: 8px; }
+.dialog-nav a { margin-inline: -12px; }
+@media (max-width: 359px) { .app-topbar .mock-data-toggle { font-size: 0; gap: 0; padding-inline: 8px; } .app-topbar .mock-data-toggle .status-dot { display: none; } }

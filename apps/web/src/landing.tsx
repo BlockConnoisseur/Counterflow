@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpRight, ChevronLeft, ChevronRight, Pause, Play, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { Glyph } from './glyphs.tsx';
 import { CounterSeal, Reveal, Skeleton, Starfield } from './effects.tsx';
 import SpotlightCard from './components/SpotlightCard.tsx';
@@ -40,18 +40,16 @@ const modes = [
 ];
 
 export function Overview() {
-  const [paused, setPaused] = useState(() => document.documentElement.dataset.motion === 'paused');
   const [mode, setMode] = useState(1);
   const selected = modes[mode];
-  useEffect(() => { document.documentElement.dataset.motion = paused ? 'paused' : ''; }, [paused]);
-  return <div className={'space-home' + (paused ? ' motion-paused' : '')}>
+  useEffect(() => { delete document.documentElement.dataset.motion; }, []);
+  return <div className="space-home">
     <section className="space-hero">
-      <Starfield paused={paused} />
+      <Starfield paused={false} />
       <div className="home-container hero-composition">
         <div className="space-hero-copy"><h1>Value flows<br />forward.<br /><span>Verification<br />flows back.</span></h1><p>A Solana token launchpad built around independent authorization.</p><div className="hero-actions"><a className="button button-primary" href="/launch">Launch a token<ArrowUpRight size={17} aria-hidden="true" /></a></div></div>
         <div className="orbital-visual" aria-hidden="true"><img className="orbital-logo" src={logo} alt="" width="1254" height="1254" fetchPriority="high" /><div className="halftone-wave" /></div>
       </div>
-      <div className="home-container hero-edge"><button className="motion-toggle" type="button" aria-pressed={paused} aria-label={paused ? 'Play motion in the atmosphere' : 'Pause motion in the atmosphere'} onClick={() => setPaused(!paused)}>{paused ? <Play size={14} /> : <Pause size={14} />}<span>{paused ? 'Play motion' : 'Pause motion'}</span></button></div>
     </section>
     <section className="security-section home-container" id="security"><Reveal className="security-layout"><div className="section-copy"><span className="section-symbol"><Glyph name="vault" size={32} /></span><h2>An independent layer of authorization.</h2><p>One key should not be the entire story. Counterflow binds a separate credential to the action you intend to take.</p><p className="secondary-copy">The economic action moves forward. Its independent proof verifies the amount, destination and limits.</p><a className="text-link" href="/docs">Read how authorization works</a></div><SecuritySequence /></Reveal></section>
     <section className="markets-section"><div className="home-container"><Reveal><div className="section-heading"><h2>From the first trade.<br /><span>Through graduation.</span></h2><p>Tokens begin on Counterflow’s bonding curve and graduate to its native AMM. Follow their progress in one place.</p></div><MarketPreview /></Reveal></div></section>
