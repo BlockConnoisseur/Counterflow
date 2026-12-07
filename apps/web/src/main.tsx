@@ -1,6 +1,6 @@
-import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import '@fontsource-variable/bricolage-grotesque/standard.css';
+import './fonts.css';
 import '@fontsource/ibm-plex-mono/latin-400.css';
 import '@fontsource/ibm-plex-mono/latin-500.css';
 import { navigate, StateProvider, useRoute } from './state.tsx';
@@ -8,22 +8,41 @@ import { AppToaster, BrandMark, Empty, PageHeader, Shell } from './ui.tsx';
 import { Skeleton } from './effects.tsx';
 import { Overview } from './landing.tsx';
 import { NativeDiscover } from './native-discover.tsx';
-import { Docs } from './docs.tsx';
 import './styles.css';
 import './space.css';
-const Discover = lazy(() => import('./markets.tsx').then(module => ({ default: module.Discover })));
-const Terminal = lazy(() => import('./markets.tsx').then(module => ({ default: module.Terminal })));
-const NativeTerminal = lazy(() => import('./native-markets.tsx').then(module => ({ default: module.NativeTerminal })));
-const Explorer = lazy(() => import('./workspace.tsx').then(module => ({ default: module.Explorer })));
-const Launch = lazy(() => import('./workspace.tsx').then(module => ({ default: module.Launch })));
-const Portfolio = lazy(() => import('./workspace.tsx').then(module => ({ default: module.Portfolio })));
-const Protocol = lazy(() => import('./workspace.tsx').then(module => ({ default: module.Protocol })));
-const SettingsPage = lazy(() => import('./workspace.tsx').then(module => ({ default: module.SettingsPage })));
-const Vault = lazy(() => import('./workspace.tsx').then(module => ({ default: module.Vault })));
-const Rewards = lazy(() => import('./rewards.tsx').then(module => ({ default: module.Rewards })));
+// A code-split page that renders directly once its module is loaded. React throttles a
+// Suspense reveal by ~300ms, so a page that suspends always feels late; a preloaded one never suspends.
+function route<M, P extends object>(load: () => Promise<M>, pick: (module: M) => ComponentType<P>) {
+  let loaded: ComponentType<P> | null = null;
+  const preload = () => load().then(module => { loaded = pick(module); return { default: loaded }; });
+  const Lazy = lazy(preload);
+  const Route = (props: P) => { const [View] = useState<ComponentType<P>>(() => loaded ?? Lazy); return <View {...props} />; };
+  routeLoaders.push(preload);
+  return Route;
+}
+const routeLoaders: Array<() => Promise<unknown>> = [];
+const Discover = route(() => import('./markets.tsx'), module => module.Discover);
+const Terminal = route(() => import('./markets.tsx'), module => module.Terminal);
+const NativeTerminal = route(() => import('./native-markets.tsx'), module => module.NativeTerminal);
+const Explorer = route(() => import('./workspace.tsx'), module => module.Explorer);
+const Launch = route(() => import('./workspace.tsx'), module => module.Launch);
+const Portfolio = route(() => import('./workspace.tsx'), module => module.Portfolio);
+const Protocol = route(() => import('./workspace.tsx'), module => module.Protocol);
+const SettingsPage = route(() => import('./workspace.tsx'), module => module.SettingsPage);
+const Vault = route(() => import('./workspace.tsx'), module => module.Vault);
+const Rewards = route(() => import('./rewards.tsx'), module => module.Rewards);
+const Docs = route(() => import('./docs.tsx'), module => module.Docs);
+// Warm every route chunk on the visitor's first interaction (a pointer move, touch or key), so navigation
+// never waits on a download, while the first page loads with nothing competing for the main thread.
+const warmRoutes = () => { routeLoaders.forEach(load => void load()); };
+if (typeof window !== 'undefined') {
+  const events = ['pointermove', 'pointerdown', 'touchstart', 'keydown', 'scroll'] as const;
+  const once = () => { events.forEach(name => removeEventListener(name, once)); setTimeout(warmRoutes, 0); };
+  events.forEach(name => addEventListener(name, once, { passive: true }));
+}
 
 const pageMetadata: Record<string, [string, string]> = {
-  '/': ['Counterflow — Value flows forward. Verification flows back.', 'Independent authorization and native market infrastructure on Solana. Explore Counterflow’s trading and security model.'],
+  '/': ['Counterflow — Value flows forward. Verification flows back.', 'A Solana token launchpad built around independent authorization.'],
   '/discover': ['Discover | Counterflow', 'Follow Counterflow native market availability and explore external read-only Solana market data.'],
   '/markets': ['Markets | Counterflow', 'Explore native market status and external indexed pools, with clear sources and execution availability.'],
   '/launch': ['Launch a token | Counterflow', 'Prepare and save a token configuration with transparent fees, authorities and publication requirements.'],
@@ -81,7 +100,7 @@ function App() {
   else if (path === '/docs') page = <Docs search={search} />;
   else if (path === '/settings') page = <SettingsPage />;
   else if (path === '/rewards' || path === '/creator') page = <Rewards key={path} creator={path === '/creator'} />;
-  else page = <div className="page-wrap not-found"><BrandMark className="not-found-mark" size={80} /><span className="eyebrow">404 · OFF COURSE</span><PageHeader title="This path ends here." description="The page may have moved. Find your way back to Counterflow." /><div className="button-row"><a href="/" className="button button-primary">Return home</a><a href="/markets" className="button button-secondary">Browse markets</a></div></div>;
+  else page = <div className="page-wrap not-found"><BrandMark className="not-found-mark" size={80} /><span className="eyebrow">Error 404</span><PageHeader title="This path ends here." description="The page may have moved. Find your way back to Counterflow." /><div className="button-row"><a href="/" className="button button-primary">Return home</a><a href="/markets" className="button button-secondary">Browse markets</a></div></div>;
   useEffect(() => { document.getElementById('main-content')?.focus({ preventScroll: true }); }, [path]);
   return <><Shell path={path}><PageBoundary key={path}><Suspense fallback={<Skeleton page />}>{page}</Suspense></PageBoundary></Shell><AppToaster /></>;
 }

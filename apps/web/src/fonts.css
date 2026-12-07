@@ -1,0 +1,8 @@
+/* Bricolage Grotesque, Latin subset: width pinned at 100 (the only width the site uses), weights 400-800, optical size kept. */
+@font-face {
+  font-family: 'Bricolage Grotesque Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 800;
+  src: url('./fonts/bricolage-latin-wght-opsz.woff2') format('woff2-variations');
+}

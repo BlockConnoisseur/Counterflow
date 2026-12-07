@@ -8,7 +8,7 @@ import { ActivityTable } from './markets.tsx';
 import { isAddress } from './data.ts';
 import { navigate, useApp, useStored } from './state.tsx';
 import { Address, Dialog, Empty, Notice, PageHeader, Tag } from './ui.tsx';
-import { AsciiLock, Select, Skeleton } from './effects.tsx';
+import { CounterSeal, Select, Skeleton } from './effects.tsx';
 import { NativeLaunch } from './native-launch.tsx';
 import { NativePortfolio } from './native-markets.tsx';
 import { useNativeData } from './native-data.ts';
@@ -42,7 +42,7 @@ function SampleVault() {
     finally { setTask(''); pending.current = false; }
   }
 
-  if (!app.simulationEnabled) return <div className="page-wrap"><PageHeader title="Vault" description="Independent authorization for eligible protected custody." actions={<Tag>Not yet available</Tag>} /><div className="workspace-grid"><section className="panel form-panel"><div className="region-head"><h2>Protected custody</h2><LockKeyhole size={24} aria-hidden="true" /></div><Empty title="No verified vault connection">Protected balances and enrollment will appear once native custody is connected to a verified deployment. Connecting a wallet alone does not protect its assets.</Empty><a href="/protocol" className="button button-primary">Review deployment status</a></section><section className="panel form-panel"><h2>Wallet connection</h2>{app.wallet ? <><Address value={app.wallet.address} label="wallet address" /><p className="muted">Connected for public reads. Protection status is unavailable.</p><a href="/portfolio" className="text-link">View public balance</a></> : <><p className="muted">Connect a wallet to view its public SOL balance.</p><button className="button button-secondary" type="button" onClick={app.openWallet}><Wallet size={18} aria-hidden="true" />Connect wallet</button></>}<div className="divider" /><p className="muted">Explore credential enrollment and sample transfers without real funds.</p><a href="/settings" className="text-link">Enable local simulation in Settings</a></section></div></div>;
+  if (!app.simulationEnabled) return <div className="page-wrap"><PageHeader title="Vault" description="Independent authorization for eligible protected custody." actions={<Tag>Not yet available</Tag>} /><div className="workspace-grid"><section className="panel form-panel"><div className="region-head"><h2>Protected custody</h2><LockKeyhole size={24} aria-hidden="true" /></div><Empty title="No verified vault connection">Protected balances and enrollment will appear once native custody is connected to a verified deployment. Connecting a wallet alone does not protect its assets.</Empty><a href="/protocol" className="button button-primary">Review deployment status</a></section><section className="panel form-panel"><h2>Wallet connection</h2>{app.wallet ? <><Address value={app.wallet.address} label="wallet address" /><p className="muted">Connected for public reads. Protection status is unavailable.</p><a href="/portfolio" className="text-link">View public balance</a></> : <><p className="muted">Connect a wallet to view its public SOL balance.</p><button className="button button-secondary" type="button" onClick={app.openWallet}><Wallet size={20} aria-hidden="true" />Connect wallet</button></>}<div className="divider" /><p className="muted">Explore credential enrollment and sample transfers without real funds.</p><a href="/settings" className="text-link">Enable local simulation in Settings</a></section></div></div>;
 
   async function move(action: 'deposit' | 'withdraw') {
     await run(action, async () => {
@@ -65,10 +65,10 @@ function SampleVault() {
     </div>
     <div className="workspace-grid">
       <section className="panel form-panel">
-        <div className="region-head"><div><h2>Independent credential</h2><p>ML-DSA-44 · Local and ephemeral</p></div><Fingerprint size={23} /></div>
+        <div className="region-head"><div><h2>Independent credential</h2><p>ML-DSA-44 · Local and ephemeral</p></div><Fingerprint size={24} /></div>
         <p className="muted">Enrollment generates an independent key and verifies proof of possession. The credential and balances reset when this page session is reloaded.</p>
         <button type="button" className="button button-primary" disabled={Boolean(task) || snapshot?.enrolled} onClick={() => void run('enroll', async () => { await app.enroll(); setNotice('Independent sample credential enrolled.'); toast.success('Sample credential enrolled', { description: 'Local and ephemeral. No on-chain protection is active.' }); })}>
-          {snapshot?.enrolled ? <Check size={17} /> : <ShieldCheck size={17} />}{snapshot?.enrolled ? 'Credential enrolled' : task === 'enroll' ? 'Enrolling…' : 'Enroll sample credential'}
+          {snapshot?.enrolled ? <Check size={16} /> : <ShieldCheck size={16} />}{snapshot?.enrolled ? 'Credential enrolled' : task === 'enroll' ? 'Enrolling…' : 'Enroll sample credential'}
         </button>
         <div className="divider" />
         <h3>Move sample USDC</h3>
@@ -79,7 +79,7 @@ function SampleVault() {
         </div>
       </section>
       <section className="panel form-panel">
-        <div className="region-head"><div><h2>Bounded session</h2><p>Five-minute sample policy</p></div><LockKeyhole size={21} /></div>
+        <div className="region-head"><div><h2>Bounded session</h2><p>Five-minute sample policy</p></div><LockKeyhole size={20} /></div>
         <p className="muted">Authorize sample buys within fixed limits. Session keys can buy into the sample vault. Withdrawals always require full protected authorization.</p>
         {session && <dl className="quote-details"><div><dt>Remaining limit</dt><dd>{formatAmount(session.remaining, 4)} USDC</dd></div><div><dt>Expires at</dt><dd>{new Date(session.expires).toLocaleTimeString()}</dd></div></dl>}
         <div className="field-pair">
@@ -100,7 +100,7 @@ function SampleVault() {
     <section className="panel ledger"><div className="region-head padded"><h2>Custody activity</h2><a href="/explorer" className="text-link">Open explorer</a></div><ActivityTable receipts={snapshot?.history.filter(row => row.action === 'deposit' || row.action === 'withdraw') ?? []} /></section>
     {review && <Dialog title={review === 'deposit' ? 'Confirm sample deposit' : 'Confirm sample withdrawal'} onClose={() => { if (!task) setReview(undefined); }}>
       <p className="muted">Move {amount} sample USDC {review === 'deposit' ? 'into the vault' : 'to the sample wallet'}. Both local credentials authorize this intent.</p>
-      <button className="button button-primary" type="button" disabled={Boolean(task)} onClick={() => void move(review)}>{task ? 'Verifying…' : 'Confirm in simulation'}</button>
+      <button aria-busy={!!task} className="button button-primary" type="button" disabled={Boolean(task)} onClick={() => void move(review)}>{task ? 'Verifying…' : 'Confirm in simulation'}</button>
     </Dialog>}
   </div>;
 }
@@ -151,11 +151,11 @@ export function Launch() {
     }
   }
   return <div className="page-wrap launch-layout">
-    <PageHeader title="Launch a token" description="Start with an identity. Review every detail before it goes on-chain." />
+    <PageHeader title="Launch a token" />
     <div className="workspace-grid form-grid">
       <form ref={launchForm} noValidate className="panel form-panel" onSubmit={event => { event.preventDefault(); plan(); }}>
         <div className="region-head"><div><h2>Token identity</h2><p>Metadata appears on the market page.</p></div></div>
-        <label className="upload-zone">{image ? <img src={image.url} alt="Selected token artwork" width="74" height="74" /> : <ImagePlus size={28} aria-hidden="true" />}<strong>{image ? image.name : 'Upload token artwork'}</strong><small>PNG, JPEG or WebP · Up to 5 MB</small><input aria-label="Token image" type="file" accept="image/png,image/jpeg,image/webp" onChange={event => {
+        <label className="upload-zone">{image ? <img src={image.url} alt="Selected token artwork" width="74" height="74" /> : <ImagePlus size={24} aria-hidden="true" />}<strong>{image ? image.name : 'Upload token artwork'}</strong><small>PNG, JPEG or WebP · Up to 5 MB</small><input id="token-image-input" aria-label="Token image" type="file" accept="image/png,image/jpeg,image/webp" onChange={event => {
           const file = event.target.files?.[0];
           if (!file) return;
           setPrepared(undefined);
@@ -173,7 +173,7 @@ export function Launch() {
       </form>
       <aside className="panel form-panel launch-preview">
         <div className="region-head"><div><h2>Token preview</h2><p>Updates as you create.</p></div></div>
-        <div className="token-preview">{image ? <img src={image.url} width={64} height={64} alt={draft.name ? draft.name + ' token artwork' : 'Uploaded token artwork'} /> : <span className="market-mark"><Coins size={24} aria-hidden="true" /></span>}<div><h3>{draft.name || 'Token name'}</h3><span className="mono muted">{draft.symbol || 'Ticker'}</span></div></div>
+        <div className="token-preview">{image ? <img src={image.url} width={64} height={64} alt={draft.name ? draft.name + ' token artwork' : 'Uploaded token artwork'} /> : <label className="token-art-slot" htmlFor="token-image-input"><ImagePlus size={20} aria-hidden="true" /><span className="sr-only">Add token artwork</span></label>}<div><h3>{draft.name || 'Token name'}</h3><span className="mono muted">{draft.symbol || 'Ticker'}</span></div></div>
         {draft.description && <p className="muted">{draft.description}</p>}
         <dl className="quote-details">
           <div><dt>Model supply</dt><dd>1,000,000,000</dd></div><div><dt>Starting / graduation FDV</dt><dd>5K / 50K USDC</dd></div>
@@ -181,7 +181,7 @@ export function Launch() {
           <div><dt>Security</dt><dd>{draft.template === 'protected' ? 'Security-enabled' : 'Standard'}</dd></div>
           <div><dt>Deployment and rent</dt><dd>Requires network estimate</dd></div>
         </dl>
-        <Notice>Save this identity or create it through the native local deployment below. Creator and holder claims require finalized trading fees.</Notice>
+        <Notice>Save this token now and launch it when Counterflow goes live. Creator and holder rewards start once it trades.</Notice>
       </aside>
     </div>
     <NativeLaunch name={draft.name} symbol={draft.symbol} />
@@ -197,7 +197,7 @@ export function Launch() {
       {saveError && <Notice error>{saveError}</Notice>}
       <button className="button button-primary" type="button" onClick={saveConfiguration}>Save reviewed configuration</button>
     </Dialog>}
-    {saved && <Dialog title="Configuration saved" onClose={() => setSaved(false)}><div className="launch-confirmation"><AsciiLock animate /><h3>{draft.name} is ready for your next step.</h3><p>The configuration is saved in this browser. Artwork is a temporary preview. No token has been published and no transaction has been signed.</p><button className="button button-primary" type="button" onClick={() => setSaved(false)}>Back to configuration</button></div></Dialog>}
+    {saved && <Dialog title="Configuration saved" onClose={() => setSaved(false)}><div className="launch-confirmation"><CounterSeal /><h3>{draft.name} is ready for your next step.</h3><p>The configuration is saved in this browser. Artwork is a temporary preview. No token has been published and no transaction has been signed.</p><button className="button button-primary" type="button" onClick={() => setSaved(false)}>Back to configuration</button></div></Dialog>}
   </div>;
 }
 
@@ -230,7 +230,7 @@ export function Portfolio() {
     return () => controller.abort();
   }, [wallet, canReadMainnet, refresh]);
   return <div className="page-wrap portfolio-page">
-    <PageHeader title="Portfolio" description="Your balances, positions and authorization activity." actions={<a className="button button-secondary" href="/vault">Manage vault</a>} />
+    <PageHeader title="Portfolio" actions={<a className="button button-secondary" href="/vault">Manage vault</a>} />
     <div className="portfolio-summary">
       <section className="portfolio-balance"><div className="region-head"><h2>Wallet balance</h2><Wallet size={20} /></div><strong className="balance-number mono">{canReadMainnet && chain && chain.address === wallet?.address ? (chain.value / 1e9).toLocaleString('en-US', { maximumFractionDigits: 6 }) : '—'}<small>SOL</small></strong>{wallet ? <Address value={wallet.address} label="wallet address" /> : <><p className="muted">Connect your wallet to see your public balance.</p><button className="button button-secondary" type="button" onClick={openWallet}>Connect wallet</button></>}{wallet && canReadMainnet && <><p className="small muted">{chain ? 'Solana RPC · Confirmed, not finalized · Slot ' + chain.slot.toLocaleString() : issue ? 'RPC balance unavailable.' : 'Loading public balance…'}</p>{!chain && !issue && <Skeleton rows={1} />}<button className="button button-secondary" type="button" disabled={!chain && !issue} onClick={() => setRefresh(value => value + 1)}>{!chain && !issue ? 'Refreshing…' : 'Refresh balance'}</button></>}{wallet && !canReadMainnet && <Notice>This account has not authorized Solana mainnet. Select a compatible account to read its public mainnet balance; local claim receipts remain separate.</Notice>}{issue && <Notice error>{issue} Use Refresh balance to retry.</Notice>}</section>
       <section className="portfolio-performance"><div className="region-head"><h2>Profit & loss</h2><Tag>Unavailable</Tag></div><Empty title="A complete history comes first">Performance will appear when settled positions and a reliable cost basis are available.</Empty></section>
@@ -276,7 +276,7 @@ export function Explorer({ search }: { search: string }) {
   return <div className="page-wrap">
     <PageHeader eyebrow="EXECUTION EVIDENCE" title="Verification explorer" description="Inspect the economic action, authorization scope and observed commitment." />
     <form className="explorer-search" onSubmit={event => { event.preventDefault(); navigate('/explorer?id=' + encodeURIComponent(query.trim())); }}>
-      <label className="search-box"><Search size={19} /><input aria-label="Receipt, signature or Solana address" placeholder="Receipt, signature or Solana address" value={query} onChange={event => setQuery(event.target.value)} /></label><button className="button button-primary" type="submit" disabled={!query.trim() || loading}>{loading ? 'Inspecting…' : 'Inspect'}</button>
+      <label className="search-box"><Search size={20} /><input aria-label="Receipt, signature or Solana address" placeholder="Receipt, signature or Solana address" value={query} onChange={event => setQuery(event.target.value)} /></label><button aria-busy={!!loading} className="button button-primary" type="submit" disabled={!query.trim() || loading}>{loading ? 'Inspecting…' : 'Inspect'}</button>
     </form>
     {loading && <Skeleton rows={3} />}
     {issue && <Notice error>{issue} <button type="button" className="text-link" disabled={loading} onClick={() => setRetry(value => value + 1)}>Retry lookup</button></Notice>}
@@ -287,7 +287,7 @@ export function Explorer({ search }: { search: string }) {
 }
 
 function NativeReceiptDetails({ receipt, checking, onCheck }: { receipt: NativeReceipt; checking: boolean; onCheck: () => Promise<void> }) {
-  return <section className="panel form-panel"><div className="region-head"><h2>{receipt.label}</h2><Tag>{receipt.status.replaceAll('-', ' ')}</Tag></div><Address value={receipt.signature} label="transaction signature" /><dl className="quote-details"><div><dt>Network</dt><dd>Local validator</dd></div><div><dt>Owner</dt><dd><Address value={receipt.owner} label="owner" /></dd></div><div><dt>Observed slot</dt><dd>{receipt.slot ?? 'Not observed'}</dd></div><div><dt>Envelope</dt><dd>{receipt.version === 'legacy' ? 'Legacy' : 'v' + receipt.version} · {receipt.wireBytes.toLocaleString()} bytes</dd></div><div><dt>Genesis</dt><dd><Address value={receipt.configuration.genesis} label="local genesis" /></dd></div></dl><p className="small muted">{receipt.status === 'finalized' ? 'Finalized on the pinned local validator.' : 'This receipt does not yet establish finalized settlement.'} The receipt tracks submission and commitment; it does not independently decode every authorization term.</p>{receipt.error && <Notice error>{receipt.error}</Notice>}{receipt.persistenceWarning && <Notice error>{receipt.persistenceWarning}</Notice>}<button type="button" className="button button-secondary" disabled={checking} onClick={() => void onCheck()}>{checking ? 'Checking local status…' : 'Check local signature status'}</button><a href="/docs?topic=explorer" className="text-link">Understand transaction states</a></section>;
+  return <section className="panel form-panel"><div className="region-head"><h2>{receipt.label}</h2><Tag>{receipt.status.replaceAll('-', ' ')}</Tag></div><Address value={receipt.signature} label="transaction signature" /><dl className="quote-details"><div><dt>Network</dt><dd>Local validator</dd></div><div><dt>Owner</dt><dd><Address value={receipt.owner} label="owner" /></dd></div><div><dt>Observed slot</dt><dd>{receipt.slot ?? 'Not observed'}</dd></div><div><dt>Envelope</dt><dd>{receipt.version === 'legacy' ? 'Legacy' : 'v' + receipt.version} · {receipt.wireBytes.toLocaleString()} bytes</dd></div><div><dt>Genesis</dt><dd><Address value={receipt.configuration.genesis} label="local genesis" /></dd></div></dl><p className="small muted">{receipt.status === 'finalized' ? 'Finalized on the pinned local validator.' : 'This receipt does not yet establish finalized settlement.'} The receipt tracks submission and commitment; it does not independently decode every authorization term.</p>{receipt.error && <Notice error>{receipt.error}</Notice>}{receipt.persistenceWarning && <Notice error>{receipt.persistenceWarning}</Notice>}<button aria-busy={!!checking} type="button" className="button button-secondary" disabled={checking} onClick={() => void onCheck()}>{checking ? 'Checking local status…' : 'Check local signature status'}</button><a href="/docs?topic=explorer" className="text-link">Understand transaction states</a></section>;
 }
 
 function ReceiptDetails({ receipt }: { receipt: Receipt }) {
@@ -322,7 +322,7 @@ export function SettingsPage() {
   const [disconnecting, setDisconnecting] = useState(false);
   return <div className="page-wrap"><PageHeader eyebrow="WORKSPACE PREFERENCES" title="Settings" description="Choose the display theme and review your wallet connection." />
     <div className="workspace-grid"><section className="panel form-panel"><h2>Appearance</h2><p className="muted">Display preference is stored in this browser.</p><div className="segment settings-segment" aria-label="Theme">{(['dark', 'light'] as const).map(item => <button key={item} type="button" aria-pressed={theme === item} className={theme === item ? 'pressed capitalize' : 'capitalize'} onClick={() => setTheme(item)}>{item}</button>)}</div></section>
-      <section className="panel form-panel"><h2>Wallet and network</h2><p className="muted">Public Solana mainnet reads. Live trading is not available.</p>{wallet ? <><Address value={wallet.address} label="wallet address" /><button type="button" className="button button-secondary" disabled={disconnecting} onClick={async () => { setDisconnecting(true); try { await disconnectWallet(); } finally { setDisconnecting(false); } }}>{disconnecting ? 'Disconnecting…' : 'Disconnect wallet'}</button></> : <><p className="muted">No wallet is connected.</p><button className="button button-secondary" type="button" onClick={openWallet}>Connect wallet</button></>}{walletError && <Notice error>{walletError}</Notice>}</section>
-      <section className="panel form-panel simulation-settings"><div className="region-head"><h2>Local simulation</h2><FlaskConical size={22} aria-hidden="true" /></div><p id="simulation-description" className="muted">Opt in to sample markets, illustrative charts and balances. Operations run only in this browser and never use real funds. Disabling clears the current sample wallet and receipts.</p><div className="setting-row"><span id="simulation-label">Show simulation tools</span><button className="toggle-control" type="button" role="switch" aria-checked={simulationEnabled} aria-labelledby="simulation-label" aria-describedby="simulation-description" onClick={() => setSimulationEnabled(!simulationEnabled)}><span className="toggle-track" aria-hidden="true" />{simulationEnabled ? 'Enabled' : 'Disabled'}</button></div>{simulationEnabled && <a href="/markets/counterflow" className="text-link">Open sample terminal</a>}</section></div>
+      <section className="panel form-panel"><h2>Wallet and network</h2><p className="muted">Public Solana mainnet reads. Live trading is not available.</p>{wallet ? <><Address value={wallet.address} label="wallet address" /><button aria-busy={!!disconnecting} type="button" className="button button-secondary" disabled={disconnecting} onClick={async () => { setDisconnecting(true); try { await disconnectWallet(); } finally { setDisconnecting(false); } }}>{disconnecting ? 'Disconnecting…' : 'Disconnect wallet'}</button></> : <><p className="muted">No wallet is connected.</p><button className="button button-secondary" type="button" onClick={openWallet}>Connect wallet</button></>}{walletError && <Notice error>{walletError}</Notice>}</section>
+      <section className="panel form-panel simulation-settings"><div className="region-head"><h2>Local simulation</h2><FlaskConical size={24} aria-hidden="true" /></div><p id="simulation-description" className="muted">Opt in to sample markets, illustrative charts and balances. Operations run only in this browser and never use real funds. Disabling clears the current sample wallet and receipts.</p><div className="setting-row"><span id="simulation-label">Show simulation tools</span><button className="toggle-control" type="button" role="switch" aria-checked={simulationEnabled} aria-labelledby="simulation-label" aria-describedby="simulation-description" onClick={() => setSimulationEnabled(!simulationEnabled)}><span className="toggle-track" aria-hidden="true" />{simulationEnabled ? 'Enabled' : 'Disabled'}</button></div>{simulationEnabled && <a href="/markets/counterflow" className="text-link">Open sample terminal</a>}</section></div>
   </div>;
 }

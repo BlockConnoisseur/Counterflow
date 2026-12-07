@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { IChartApi, UTCTimestamp } from "lightweight-charts";
 import {
   CandlestickChart,
@@ -25,7 +25,8 @@ export function PriceChart({
   source,
   supply,
   quote = "quote",
-  intervals = ["1s", "5s", "15s", "1m", "5m", "15m", "1h", "1d"],
+  intervals = ["1s", "5s", "1m", "5m", "15m"],
+  empty,
 }: {
   data: Candle[];
   sample: boolean;
@@ -36,6 +37,8 @@ export function PriceChart({
   supply?: number;
   quote?: string;
   intervals?: string[];
+  /** Replaces the default empty state, e.g. for a market that has not launched. */
+  empty?: ReactNode;
 }) {
   const { theme } = useApp();
   const [valuation, setValuation] = useState<"mc" | "price">("mc");
@@ -143,7 +146,7 @@ export function PriceChart({
               scaleMargins: { top: 0.12, bottom: volume ? 0.23 : 0.08 },
             },
             timeScale: {
-              timeVisible: range !== "1d",
+              timeVisible: range !== "1d" && range !== "24h",
               secondsVisible: range.endsWith("s"),
               borderColor: color("--line-soft"),
               rightOffset: 5,
@@ -363,7 +366,7 @@ export function PriceChart({
             aria-pressed={tool === "crosshair"}
             onClick={() => setTool("crosshair")}
           >
-            <Crosshair size={18} />
+            <Crosshair size={20} />
           </button>
           <button
             type="button"
@@ -372,7 +375,7 @@ export function PriceChart({
             disabled={disabled}
             onClick={() => setTool("level")}
           >
-            <Minus size={18} />
+            <Minus size={20} />
           </button>
           <button
             type="button"
@@ -380,7 +383,7 @@ export function PriceChart({
             disabled={disabled}
             onClick={() => zoom(0.65)}
           >
-            <ZoomIn size={18} />
+            <ZoomIn size={20} />
           </button>
           <button
             type="button"
@@ -388,7 +391,7 @@ export function PriceChart({
             disabled={disabled}
             onClick={() => zoom(1.5)}
           >
-            <ZoomOut size={18} />
+            <ZoomOut size={20} />
           </button>
           <button
             type="button"
@@ -396,7 +399,7 @@ export function PriceChart({
             disabled={disabled}
             onClick={() => api.current?.timeScale().fitContent()}
           >
-            <RotateCcw size={18} />
+            <RotateCcw size={20} />
           </button>
           <button
             type="button"
@@ -404,7 +407,7 @@ export function PriceChart({
             disabled={!levels.length}
             onClick={() => setLevels([])}
           >
-            <Trash2 size={18} />
+            <Trash2 size={20} />
           </button>
         </div>
         <div className="chart-canvas-wrap">
@@ -450,22 +453,24 @@ export function PriceChart({
             />
           ) : (
             <div className="chart-empty">
-              <Empty title="Waiting for market data">
-                Candles appear when this market has an available price feed.
-              </Empty>
+              {empty ?? (
+                <Empty title="Waiting for market data">
+                  Candles appear when this market has an available price feed.
+                </Empty>
+              )}
             </div>
           )}
         </div>
       </div>
       <div className="chart-bottom">
         <span role="status">
-          {tool === "level"
+          {!prices.length ? "No candles" : tool === "level"
             ? "Click the chart to place a level"
             : (source ??
               (sample
-                ? "Model candles · no settlement"
-                : "Meteora OHLCV"))}{" "}
-          · UTC
+                ? "Model candles, nothing settles"
+                : "Meteora OHLCV"))}
+          {prices.length ? " (UTC)" : ""}
         </span>
         <button
           type="button"

@@ -7,9 +7,12 @@ export interface IndexedMarket { supply: string; market: Address; creator: Addre
 export interface IndexedTrade { id: string; signature: string; market: string; owner: string; side: 'buy' | 'sell'; input: string; output: string; baseAmount: string; quoteAmount: string; fee: string; slot: string; timestamp: string | null }
 export interface IndexedHolding { market: string; mint: string; owner: string; custody: string; balance: string; decimals: number; eligible: boolean; eligibilityReason: string }
 export interface IndexedCandle { time: number; open: string; high: string; low: string; close: string; volumeQuote: string }
+/** The deployment has no native service yet (the hosted 503 route). This is an expected state, not a failure. */
+export class NativeUnavailable extends Error {}
 export async function nativeData<T>(path: string, signal: AbortSignal): Promise<NativeEnvelope<T>> {
   if (!/^\/[a-zA-Z\d/?=&_%+.-]+$/.test(path)) throw new Error('Invalid native data path.');
   const response = await fetch('/api/native/v1' + path, { signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]), cache: 'no-store', credentials: 'omit', redirect: 'error' });
+  if (response.status === 503) throw new NativeUnavailable('Counterflow markets aren’t live yet.');
   if (!response.ok) throw new Error(response.status === 404 ? 'No finalized native record was found. Wait for indexing or check the address.' : 'The native indexer could not serve this request. Check its status and retry.');
   if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('The native data service is unavailable. Start the indexer and check the local API connection, then retry.');
   const body = await response.text();
@@ -27,7 +30,7 @@ export function useNativeData<T>(path: string) {
     async function refresh() {
       if (pending || document.hidden) return; pending = true;
       try { const next = await nativeData<T>(path, abort.signal); if (!abort.signal.aborted) { setData(next); setError(''); } }
-      catch (error) { if (!abort.signal.aborted) { setError(error instanceof Error ? error.message : 'Native data could not load. Retry after checking the indexer.'); setData(previous => previous ? { ...previous, freshness: 'stale', complete: false } : previous); } }
+      catch (error) { if (abort.signal.aborted) return; if (error instanceof NativeUnavailable) { setData(undefined); setError(''); return; } { setError(error instanceof Error ? error.message : 'Native data could not load. Retry after checking the indexer.'); setData(previous => previous ? { ...previous, freshness: 'stale', complete: false } : previous); } }
       finally { pending = false; if (!abort.signal.aborted) setLoading(false); }
     }
     void refresh(); const timer = setInterval(refresh, 15_000); document.addEventListener('visibilitychange', refresh);
