@@ -5,14 +5,15 @@
 // Source requirements: checklist items 2 (v1 envelopes on a real runtime), 4 (connected flow),
 // 7 (hook/permit enforcement, replay, rollback) and 10 (reward publish/claim reconciliation).
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import {
-  createKeyPairSignerFromBytes, generateKeyPairSigner, getAddressEncoder, getBase64EncodedWireTransaction,
+  createKeyPairSignerFromBytes, createKeyPairSignerFromPrivateKeyBytes, generateKeyPairSigner, getAddressEncoder, getBase64EncodedWireTransaction,
   getCompiledTransactionMessageDecoder, getTransactionDecoder, getTransactionEncoder, signTransaction,
 } from '@solana/kit';
-import { getCreateAccountInstruction } from '@solana-program/system';
+import { getCreateAccountInstruction, getTransferSolInstruction } from '@solana-program/system';
 import * as token from '@solana-program/token';
 import * as token2022 from '@solana-program/token-2022';
 import { SolanaSignTransaction } from '@solana/wallet-standard-features';
@@ -26,7 +27,7 @@ import { buildNativeLaunch } from '../../packages/solana/native-launch.ts';
 import { buildNativeQuoteWithdrawal, deriveNativeFundingAccounts, depositNativeQuote, prepareVaultTokenAccounts } from '../../packages/solana/native-funding.ts';
 import {
   claimCreatorRewards, claimHolderRewards, decodeHolderClaim, decodeNativeRewards, decodeRewardEpoch,
-  deriveHolderClaim, deriveRewardEpoch, holderRewardLeaf, publishRewardEpoch, rewardNode, verifyHolderProof,
+  deriveHolderClaim, deriveRewardEpoch, holderRewardLeaf, publishRewardEpoch, rewardEpochSigningBytes, rewardEpochTerms, rewardNode, verifyHolderProof,
 } from '../../packages/solana/native-rewards.ts';
 import { deriveNativeMarketAccounts } from '../../packages/solana/native-market.ts';
 import { LOCAL_CHAIN, compileNativeV1, signNativeLocalTransaction } from '../../packages/solana/native-transaction.ts';
@@ -35,13 +36,22 @@ import { createLocalNativeRpc } from '../../packages/solana/local-rpc.ts';
 const endpoint = process.env.COUNTERFLOW_RPC;
 const publisherPath = process.env.COUNTERFLOW_PUBLISHER_KEYPAIR;
 const evidencePath = process.env.COUNTERFLOW_EVIDENCE ?? 'target/connected/evidence.json';
+// Public clusters have no faucet: a funder key pays each participant, and leftovers return to it.
+// Throwaway participant seeds are written beside the evidence so an interrupted run strands nothing.
+const funderPath = process.env.COUNTERFLOW_FUNDER_KEYPAIR;
+const fundLamports = BigInt(process.env.COUNTERFLOW_FUND_LAMPORTS ?? '1500000000');
 const encoder = getTransactionEncoder(), decoder = getTransactionDecoder();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const json = value => JSON.stringify(value, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
 async function raw(method, params) {
-  const response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+  let response;
+  for (let attempt = 0; ; attempt++) {
+    response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+    if (response.status !== 429 || method === 'sendTransaction' || attempt >= 6) break;
+    await sleep(500 * 2 ** attempt);
+  }
   const body = await response.json();
   if (body.error) throw new Error(`${method}: ${JSON.stringify(body.error)}`);
   return body.result;
@@ -83,8 +93,13 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
 
   const publisher = await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(publisherPath, 'utf8'))));
   assert.notEqual(publisher.address, '92CudvFbL7Tyw2RkWC7NU1ehdNBSjy8FEG1TsJaN8wgz', 'connected tests never use the public fixture publisher');
-  const [creator, holder, quoteMint] = await Promise.all([generateKeyPairSigner(), generateKeyPairSigner(), generateKeyPairSigner()]);
-  for (const who of [creator, holder, publisher]) {
+  const seeds = funderPath ? [randomBytes(32), randomBytes(32)] : null;
+  if (seeds) writeFileSync(`${evidencePath}.participants.json`, JSON.stringify(seeds.map(seed => [...seed])), { mode: 0o600 });
+  const [creator, holder, quoteMint] = await Promise.all(seeds
+    ? [createKeyPairSignerFromPrivateKeyBytes(seeds[0], true), createKeyPairSignerFromPrivateKeyBytes(seeds[1], true), generateKeyPairSigner()]
+    : [generateKeyPairSigner(), generateKeyPairSigner(), generateKeyPairSigner()]);
+  const funder = funderPath && await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(funderPath, 'utf8'))));
+  if (!funder) for (const who of [creator, holder, publisher]) {
     const signature = await raw('requestAirdrop', [who.address, 20_000_000_000, { commitment: 'confirmed' }]);
     for (let i = 0; i < 60 && !(await raw('getSignatureStatuses', [[signature]])).value[0]?.confirmationStatus; i++) await sleep(500);
   }
@@ -93,14 +108,21 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   async function freshLifetime() {
     for (;;) { const life = await rpc.lifetime(); if (life.blockhash !== lastBlockhash) { lastBlockhash = life.blockhash; return life; } await sleep(200); }
   }
-  async function waitFor(signature, level = 'confirmed') {
+  // `wire`: rebroadcast the identical signed bytes while unconfirmed. Public RPCs drop packets;
+  // the same signature can execute at most once, so this never duplicates an effect.
+  async function waitFor(signature, level = 'confirmed', wire) {
     for (let i = 0; i < 240; i++) {
+      if (wire && i % 4 === 3) await raw('sendTransaction', [wire, { encoding: 'base64', skipPreflight: true, maxRetries: 0 }]).catch(() => {});
       const status = await rpc.status(signature);
       if (status?.err) return status;
       if (status && (status.confirmationStatus === level || status.confirmationStatus === 'finalized')) return status;
       await sleep(500);
     }
     throw new Error(`Timed out waiting for ${signature}`);
+  }
+  if (funder) {
+    await stage('fund participants', funder, [creator, holder, publisher].map(who =>
+      getTransferSolInstruction({ source: funder, destination: who.address, amount: fundLamports })));
   }
   async function landed(signature) {
     return raw('getTransaction', [signature, { encoding: 'base64', maxSupportedTransactionVersion: 1, commitment: 'confirmed' }]);
@@ -116,7 +138,7 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
     const bytes = encoder.encode(signed).length;
     const receipt = await rpc.submit(signed);
     assert.notEqual(receipt.status, 'simulation-failed', `${name}: ${JSON.stringify(receipt.simulation?.err, (_, v) => typeof v === 'bigint' ? v.toString() : v)}\n${receipt.simulation?.logs?.join('\n')}`);
-    const status = await waitFor(receipt.signature);
+    const status = await waitFor(receipt.signature, 'confirmed', getBase64EncodedWireTransaction(signed));
     assert.equal(status.err, null, name);
     const tx = await landed(receipt.signature);
     assert.equal(tx.version, 1, `${name} landed as v1`);
@@ -204,7 +226,12 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
     await stage(`${label} quote deposit`, signer, [await depositNativeQuote(a, deposit)]);
     assert.equal(await tokenAmount(a.quoteUser), deposit);
     users[label] = { signer, a, credential, profile, funding: await deriveNativeFundingAccounts(a) };
-  }
+  }  // The reward publisher enrolls its own ML-DSA-44 key: publication needs it as well as Ed25519.
+  const pub = { a: await deriveNativeMarketAccounts(publisher.address, baseMint, quoteMint.address), credential: ml_dsa44.keygen() };
+  await stage('publisher enrollment', publisher, [enrollProfile(pub.a, deployment, pub.credential.publicKey)]);
+  for (let row = 0; row < 4; row++) await stage(`publisher verifier row ${row + 1}`, publisher, [prepareProfile(pub.a)]);
+  await stage('publisher activation', publisher, [activateProfile(pub.a, ml_dsa44.sign(enrollmentMessage(pub.a, deployment, pub.credential.publicKey), pub.credential.secretKey))]);
+
   const h = users.holder;
   const market = async () => decodeNativeMarket(h.a, await account(c.market));
 
@@ -361,7 +388,14 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   const root = await rewardNode(leaf, sibling);
   assert.ok(await verifyHolderProof(c.market, end, holder.address, q, b, [sibling], root));
   const sourceHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify({ market: c.market, start: String(start), end: String(end) }))));
-  await stage('publish holder epoch', publisher, [await publishRewardEpoch(publisher.address, c.market, start, end, q, b, root, sourceHash)]);
+  const epochBytes = await rewardEpochSigningBytes(publisher.address, c.market, decodeActiveProfile(pub.a, await account(pub.a.profile)), rewardEpochTerms(start, end, q, b, root, sourceHash));
+  const intruder = ml_dsa44.keygen();
+  await rejected('epoch publish with a forged ML-DSA proof (valid Ed25519)', publisher,
+    [await publishRewardEpoch(publisher.address, c.market, start, end, q, b, root, sourceHash, ml_dsa44.sign(epochBytes, intruder.secretKey))], 6);
+  const alteredSource = Uint8Array.from(sourceHash); alteredSource[0] ^= 1;
+  await rejected('epoch publish whose ML-DSA proof covers different terms', publisher,
+    [await publishRewardEpoch(publisher.address, c.market, start, end, q, b, root, alteredSource, ml_dsa44.sign(epochBytes, pub.credential.secretKey))], 6);
+  await stage('publish holder epoch', publisher, [await publishRewardEpoch(publisher.address, c.market, start, end, q, b, root, sourceHash, ml_dsa44.sign(epochBytes, pub.credential.secretKey))]);
   const epoch = await deriveRewardEpoch(c.market, end);
   assert.deepEqual(decodeRewardEpoch(c.market, epoch, end, await account(epoch)).totals, { quote: q, base: b });
   const hb = await tokenAmount(h.a.baseUser), hq = await tokenAmount(h.a.quoteUser);
@@ -387,6 +421,12 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   // Finality: the last stage reaches finalized commitment on this validator.
   await waitFor(evidence.stages.at(-1).signature, 'finalized');
   note('last stage finalized', { signature: evidence.stages.at(-1).signature });
+  if (funder) {
+    for (const who of [creator, holder, publisher]) {
+      const left = BigInt((await raw('getBalance', [who.address, { commitment: 'confirmed' }])).value) - 10_000n;
+      if (left > 0n) await stage('return leftover SOL', who, [getTransferSolInstruction({ source: who, destination: funder.address, amount: left })]);
+    }
+  }
   evidence.maxBytes = Math.max(...evidence.stages.map(s => s.bytes));
   writeFileSync(evidencePath, JSON.stringify(evidence, (_, v) => typeof v === 'bigint' ? v.toString() : v, 2));
 });

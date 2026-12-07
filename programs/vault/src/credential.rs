@@ -19,7 +19,8 @@ const ROWS: usize = 84;
 const PROVEN: usize = 85;
 pub(super) const REGISTERED_BACKUP: u8 = 2;
 // This is an artifact lifetime, not a delay or a security recovery policy.
-const MAX_CANDIDATE_SLOTS: u64 = 4_096;
+// A recovery candidate must outlive the recovery delay plus its request window.
+const MAX_CANDIDATE_SLOTS: u64 = if super::recovery::DELAY_SLOTS + 1_024 > 4_096 { super::recovery::DELAY_SLOTS + 1_024 } else { 4_096 };
 
 pub(super) struct Candidate {
     pub(super) digest: [u8; 32],

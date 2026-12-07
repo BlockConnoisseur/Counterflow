@@ -383,6 +383,46 @@ impl RotationIntent {
     }
 }
 
+const EPOCH_DOMAIN: &[u8] = b"counterflow.epoch";
+/// start, end, quote, base (u64 LE) followed by the holder root and the source digest.
+pub const EPOCH_TERMS: usize = 4 * 8 + 2 * 32;
+const EPOCH_LEN: usize = EPOCH_DOMAIN.len() + 1 + 5 * 32 + 4 + EPOCH_TERMS;
+
+/// A holder-reward publication. The publisher's ML-DSA key signs the exact market, period,
+/// amounts and roots, so a forged classical (Ed25519) publisher signature cannot publish.
+pub struct EpochIntent<'a> {
+    pub deployment: Id,
+    pub program: Id,
+    pub publisher: Id,
+    pub profile: Id,
+    pub market: Id,
+    pub key_epoch: u32,
+    pub terms: &'a [u8; EPOCH_TERMS],
+}
+
+impl EpochIntent<'_> {
+    pub fn signing_bytes(&self) -> [u8; EPOCH_LEN] {
+        let mut bytes = [0; EPOCH_LEN];
+        bytes[..EPOCH_DOMAIN.len()].copy_from_slice(EPOCH_DOMAIN);
+        bytes[EPOCH_DOMAIN.len()] = SCHEMA;
+        let rest = &mut bytes[EPOCH_DOMAIN.len() + 1..];
+        let (ids, rest) = rest.split_at_mut(5 * 32);
+        for (field, value) in ids.chunks_exact_mut(32).zip([
+            self.deployment, self.program, self.publisher, self.profile, self.market,
+        ]) {
+            field.copy_from_slice(&value);
+        }
+        rest[..4].copy_from_slice(&self.key_epoch.to_le_bytes());
+        rest[4..].copy_from_slice(self.terms);
+        bytes
+    }
+
+    /// Callers authenticate the publisher's active profile and its prepared key.
+    pub fn verify(&self, prepared: &[u8], proof: &[u8]) -> Result<(), AuthorizationError> {
+        verify_prepared_bytes(prepared, &self.signing_bytes(), proof)
+    }
+}
+
 const RECOVERY_DOMAIN: &[u8] = b"counterflow.recovery";
 const RECOVERY_LEN: usize = RECOVERY_DOMAIN.len() + 2 + 7 * 32 + 6 * 8;
 

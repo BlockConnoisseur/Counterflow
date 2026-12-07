@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { AccountRole, generateKeyPairSigner, getAddressEncoder, getSignatureFromTransaction, getTransactionDecoder, getTransactionEncoder, getCompiledTransactionMessageDecoder, signTransaction } from '@solana/kit';
-import { createNativeWalletClient, verifyNativeDeployment } from '../../packages/solana/native-client.ts';
+import { REVIEWED_PUBLIC_DEPLOYMENTS, createNativeWalletClient, verifyNativeDeployment } from '../../packages/solana/native-client.ts';
+import { createLocalNativeRpc } from '../../packages/solana/local-rpc.ts';
 import { WalletController } from '../../packages/solana/wallet-controller.ts';
 import { VAULT_PROGRAM, HOOK_PROGRAM } from '../../packages/solana/native-market.ts';
 import { compileNativeTransaction, signNativeLocalTransaction } from '../../packages/solana/native-transaction.ts';
@@ -209,7 +210,18 @@ test('account/capability changes during wallet approval or preflight invalidate 
 test('deployment, endpoint, size and receipt persistence gates fail before submission', async t => {
   const f = await fixture(t);
   await assert.rejects(f.client.sendNativeInstructions([f.instruction], { ...f.config, endpoint: 'https://api.mainnet-beta.solana.com' }), /loopback/);
-  await assert.rejects(f.client.sendNativeInstructions([f.instruction], { ...f.config, genesis: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d' }), /Public cluster/);
+  await assert.rejects(f.client.sendNativeInstructions([f.instruction], { ...f.config, genesis: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d' }), /public cluster/i);
+  // Public clusters: only devnet has a reviewed deployment, and only with its exact pins.
+  await assert.rejects(f.client.sendNativeInstructions([f.instruction], { ...f.config, genesis: '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY' }), /no reviewed/);
+  const devnet = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
+  await assert.rejects(f.client.sendNativeInstructions([f.instruction], { ...f.config, genesis: devnet, endpoint: 'https://api.devnet.solana.com/' }), /exact reviewed program pins/);
+  const pinned = { ...f.config, genesis: devnet, endpoint: 'https://api.devnet.solana.com/', programs: REVIEWED_PUBLIC_DEPLOYMENTS[devnet] };
+  const tampered = pinned.programs.map((p, i) => i ? p : { ...p, programData: { ...p.programData, dataSha256: '0'.repeat(64) } });
+  await assert.rejects(f.client.sendNativeInstructions([f.instruction], { ...pinned, programs: tampered }), /exact reviewed program pins/);
+  assert.throws(() => createLocalNativeRpc('https://api.devnet.solana.com/', '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'), /reviewed public endpoint/);
+  assert.throws(() => createLocalNativeRpc('https://devnet.example.com/', devnet), /reviewed public endpoint/);
+  assert.throws(() => createLocalNativeRpc('http://api.devnet.solana.com/', devnet), /reviewed public endpoint/);
+  assert.ok(createLocalNativeRpc('https://api.devnet.solana.com/', devnet));
   f.state.changedCode = true;
   await assert.rejects(f.client.sendNativeInstructions([f.instruction], f.config), /identity does not match/);
   assert.equal(f.state.signRequests, 0);

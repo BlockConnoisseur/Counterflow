@@ -9,19 +9,37 @@ import type { SolanaTransactionVersion } from '@solana/wallet-standard-features'
 
 const COMMITMENT = 'confirmed';
 
+/**
+ * Reviewed public endpoints, keyed by the genesis hash they must report on every call.
+ * Devnet only. Mainnet and testnet have no reviewed endpoint and stay refused.
+ */
+export const REVIEWED_PUBLIC_RPC: Readonly<Record<string, readonly string[]>> = {
+  EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG: ['https://api.devnet.solana.com/'],
+};
+
 export function createLocalNativeRpc(endpoint: string, genesis: Blockhash, allowedVersions: readonly SolanaTransactionVersion[] = [1]) {
   const url = new URL(endpoint);
-  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port ||
-      url.pathname !== '/' || url.username || url.password || url.search || url.hash) {
-    throw new Error('Native RPC tests require an explicit loopback endpoint.');
+  const loopback = url.protocol === 'http:' && url.hostname === '127.0.0.1' && Boolean(url.port);
+  const reviewed = url.protocol === 'https:' && (REVIEWED_PUBLIC_RPC[genesis] ?? []).includes(url.href);
+  if ((!loopback && !reviewed) || url.pathname !== '/' || url.username || url.password || url.search || url.hash) {
+    throw new Error('Native RPC requires an explicit loopback endpoint or a reviewed public endpoint for this genesis.');
   }
 
   const transport: RpcTransport = async <T,>({ payload, signal }: Parameters<RpcTransport>[0]) => {
-    const response = await fetch(url, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(15_000)]), credentials: 'omit',
-      headers: { 'content-type': 'application/json' },
-      body: stringifyJsonWithBigInts(payload),
-    });
+    // Public endpoints rate-limit (HTTP 429). Reads back off and retry; a send is never repeated
+    // here, so an uncertain submission is always reconciled by signature instead of resent.
+    const isSend = (payload as { method?: string }).method === 'sendTransaction';
+    let response: Response;
+    for (let attempt = 0; ; attempt++) {
+      response = await fetch(url, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(15_000)]), credentials: 'omit',
+        headers: { 'content-type': 'application/json' },
+        body: stringifyJsonWithBigInts(payload),
+      });
+      if (response.status !== 429 || isSend || attempt >= 6) break;
+      await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt));
+      signal?.throwIfAborted();
+    }
     if (!response.ok) throw new Error(`Local RPC returned HTTP ${response.status}.`);
     return parseJsonWithBigInts(await response.text()) as RpcResponse<T>;
   };

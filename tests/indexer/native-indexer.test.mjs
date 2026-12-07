@@ -104,7 +104,7 @@ test('multiple accounts, ownership changes and burns feed reconciled time-weight
   const { proposal } = await buildRewardProposal(f.store, f.a.market, 160);
   assert.equal(proposal.status, 'unsigned-proposal'); assert.equal(proposal.claims.length, 2);
   assert.ok(proposal.claims.some(c => c.owner === f.owner)); assert.ok(proposal.claims.some(c => c.owner === receiver));
-  assert.ok(proposal.unsignedInstruction.dataBase64); assert.equal(proposal.claims.some(c => c.owner === f.creator), false);
+  assert.equal(Buffer.from(proposal.publication.termsBase64, 'base64').length, 96); assert.equal(proposal.claims.some(c => c.owner === f.creator), false);
   const epoch = await deriveRewardEpoch(f.a.market, 160n);
   const payload = Buffer.concat([u64(1), u64(160), u64(proposal.quote), u64(proposal.base), Buffer.from(proposal.root, 'hex'), Buffer.from(proposal.sourceHash, 'hex')]);
   const publish = transaction({ id: 6, keys: [VAULT_PROGRAM], events: [encodedEvent('CF_EPOCH_1', f.a.market, epoch, payload)] });

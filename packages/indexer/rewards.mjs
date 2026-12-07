@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { address } from '@solana/kit';
 import { compileRewardEpoch } from '../protocol/reward-epoch.ts';
 import { allocateFees } from '../protocol/fees.ts';
-import { publishRewardEpoch, REWARD_PUBLISHER, verifyHolderProof } from '../solana/native-rewards.ts';
+import { rewardEpochTerms, REWARD_PUBLISHER, verifyHolderProof } from '../solana/native-rewards.ts';
 import { digest, integer } from './source.mjs';
 import { json } from './projector.mjs';
 
@@ -60,13 +60,16 @@ export async function buildRewardProposal(store, marketKey, requestedEnd) {
     closingSupply: [...records.values()].reduce((n, h) => n + h.balance, 0n), closing: [...records.values()], quoteBudget, baseBudget,
     source: { commitment: 'finalized', complete: true, archiveHash: Buffer.from(sourceHash, 'hex') } });
   const root = Buffer.from(epoch.root).toString('hex');
-  const instruction = await publishRewardEpoch(address(store.config.deployment.rewardPublisher ?? REWARD_PUBLISHER), address(marketKey), start, end, epoch.quote, epoch.base, epoch.root, epoch.sourceHash);
+  const terms = rewardEpochTerms(start, end, epoch.quote, epoch.base, epoch.root, epoch.sourceHash);
+  const publisher = address(store.config.deployment.rewardPublisher ?? REWARD_PUBLISHER);
   const proposal = json({ version: 1, status: 'unsigned-proposal', market: marketKey, startSlot: start, endSlot: end,
     root, sourceHash, totalWeight: epoch.totalWeight, quote: epoch.quote, base: epoch.base, dust: epoch.dust,
     claims: epoch.leaves.map(l => ({ owner: l.owner, quote: l.quote, base: l.base, proof: l.proof.map(p => Buffer.from(p).toString('hex')) })),
-    unsignedInstruction: { programAddress: instruction.programAddress, accounts: instruction.accounts, dataBase64: Buffer.from(instruction.data).toString('base64') },
+    // Publication needs the publisher's Ed25519 signature and an ML-DSA-44 signature from its active
+    // profile key over rewardEpochSigningBytes(publisher, market, profile, terms); neither is made here.
+    publication: { publisher, termsBase64: Buffer.from(terms).toString('base64'), requires: 'publisher Ed25519 + ML-DSA-44 (counterflow.epoch)' },
     source: { commitment: 'finalized', genesis: store.config.deployment.genesis, archiveDigest: store.digest, throughSlot: String(store.state.lastSlot) },
-    limitation: 'Eligibility is derived from this pinned RPC archive; the on-chain publisher remains trusted. Publication requires separate wallet authorization. Only fees collected before the exclusive epoch end fund the period; rounding dust stays undistributed.' });
+    limitation: 'Eligibility is derived from this pinned RPC archive; the on-chain publisher remains trusted. Publication requires separate Ed25519 and ML-DSA-44 authorization by the publisher. Only fees collected before the exclusive epoch end fund the period; rounding dust stays undistributed.' });
   const folder = join(store.root, 'proposals'); await mkdir(folder, { recursive: true });
   const path = join(folder, `${marketKey}-${end}.json`);
   // Immutable local proposal: do not silently replace a reviewed root for an existing period.

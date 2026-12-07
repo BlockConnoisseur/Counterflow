@@ -21,12 +21,18 @@ use spl_token_2022_interface::{
     ID as TOKEN,
     extension::{ExtensionType, StateWithExtensions, transfer_hook::instruction},
     instruction::{
-        AuthorityType, approve_checked, burn_checked, initialize_account3, initialize_mint2,
+        AuthorityType, approve_checked, burn_checked, initialize_account3, initialize_immutable_owner, initialize_mint2,
         mint_to_checked, set_authority, transfer_checked,
     },
     state::{Account as TokenAccount, Mint},
 };
 use spl_transfer_hook_interface::get_extra_account_metas_address;
+
+/// Hooked accounts carry ImmutableOwner, as associated Token-2022 accounts do; the vault requires it.
+fn init_hooked(mollusk: &Mollusk, accounts: &mut Vec<(Pubkey, Account)>, account: &Pubkey, mint: &Pubkey, authority: &Pubkey) {
+    checked(mollusk, &ix(initialize_immutable_owner(&TOKEN, account).unwrap()), accounts);
+    checked(mollusk, &ix(initialize_account3(&TOKEN, account, mint, authority).unwrap()), accounts);
+}
 
 fn ix(legacy: solana_program::instruction::Instruction) -> Instruction {
     Instruction {
@@ -353,6 +359,7 @@ fn protected_transfer_uses_the_real_hook_and_rejects_wallet_only_altered_and_rep
     let f = Fixture::new();
     let token_account_len = ExtensionType::try_calculate_account_len::<TokenAccount>(&[
         ExtensionType::TransferHookAccount,
+        ExtensionType::ImmutableOwner,
     ])
     .unwrap();
     let mint_len =
@@ -431,11 +438,7 @@ fn protected_transfer_uses_the_real_hook_and_rejects_wallet_only_altered_and_rep
         (f.held, f.profile),
         (f.recipient, f.user),
     ] {
-        checked(
-            &mollusk,
-            &ix(initialize_account3(&TOKEN, &account, &f.mint, &authority).unwrap()),
-            &mut accounts,
-        );
+        init_hooked(&mollusk, &mut accounts, &account, &f.mint, &authority);
     }
     checked(
         &mollusk,
@@ -584,6 +587,20 @@ fn protected_transfer_uses_the_real_hook_and_rejects_wallet_only_altered_and_rep
         value(&rolled_back, f.profile).data[72..80],
         1u64.to_le_bytes()
     );
+
+    // A destination without ImmutableOwner is refused: its classical owner key could reassign
+    // the account, and its hooked balance, without any transfer reaching the hook.
+    let mutable_owner = Pubkey::new_unique();
+    let plain_len = ExtensionType::try_calculate_account_len::<TokenAccount>(&[ExtensionType::TransferHookAccount]).unwrap();
+    accounts.extend([
+        (mutable_owner, Account { lamports: mollusk.sysvars().rent.minimum_balance(plain_len), data: vec![0; plain_len], owner: TOKEN, ..Account::default() }),
+        (f.permit(f.held, mutable_owner), Account::default()),
+    ]);
+    checked(&mollusk, &ix(initialize_account3(&TOKEN, &mutable_owner, &f.mint, &f.user).unwrap()), &mut accounts);
+    let to_mutable = f.context(Operation::Withdraw, f.held, mutable_owner, 1);
+    let to_mutable_proof: Signature<MlDsa44> = pq.sign(&to_mutable.signing_bytes());
+    assert!(mollusk.process_instruction(&f.transfer(to_mutable, &to_mutable_proof.encode(), signer(f.user)), &accounts).program_result.is_err(),
+        "a hooked destination without ImmutableOwner must be refused");
 
     let withdrawal = f.transfer(
         withdrawal_context,

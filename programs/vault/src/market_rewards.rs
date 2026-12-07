@@ -7,6 +7,7 @@ use counterflow_runtime_common::{MARKET_SEED, VAULT_ID, create_pda};
 use solana_program::{account_info::AccountInfo, clock::Clock, entrypoint::ProgramResult,
     program::invoke_signed, program_error::ProgramError, pubkey::Pubkey, sysvar::Sysvar, log::sol_log_data};
 use solana_sha256_hasher::hashv;
+use counterflow_authorization::{EPOCH_TERMS, EpochIntent, SIGNATURE_BYTES};
 
 pub const EPOCH_SEED: &[u8] = b"cf-reward-epoch";
 pub const CLAIM_SEED: &[u8] = b"cf-holder-claim";
@@ -47,10 +48,29 @@ fn checked_add(a: u64, b: u64) -> Result<u64, ProgramError> { a.checked_add(b).o
 fn checked_sub(a: u64, b: u64) -> Result<u64, ProgramError> { a.checked_sub(b).ok_or(invalid()) }
 
 /// Publication reserves only collected holder fees; no reserve, creator or protocol spend.
+/// The publisher's Ed25519 signature alone is not enough: it must also hold an active vault
+/// profile, whose ML-DSA key signs the exact epoch terms (`counterflow.epoch`).
 pub(super) fn publish(accounts: &[AccountInfo<'_>], args: &[u8]) -> ProgramResult {
-    let [publisher, market, epoch, system] = accounts else { return Err(ProgramError::NotEnoughAccountKeys); };
+    let [publisher, publisher_profile, market, epoch, system] = accounts else { return Err(ProgramError::NotEnoughAccountKeys); };
     if publisher.key != &PUBLISHER || !publisher.is_signer { return Err(ProgramError::MissingRequiredSignature); }
-    if args.len() != 96 || args[32..64] == [0; 32] || args[64..96] == [0; 32] { return Err(ProgramError::InvalidInstructionData); }
+    if args.len() != EPOCH_TERMS + SIGNATURE_BYTES || args[32..64] == [0; 32] || args[64..96] == [0; 32] { return Err(ProgramError::InvalidInstructionData); }
+    super::check_profile_identity(publisher, publisher_profile)?;
+    {
+        let active = publisher_profile.try_borrow_data()?;
+        super::check_active_profile(&active, &publisher.key.to_bytes())?;
+        EpochIntent {
+            deployment: active[40..72].try_into().map_err(|_| invalid())?,
+            program: VAULT_ID.to_bytes(),
+            publisher: publisher.key.to_bytes(),
+            profile: publisher_profile.key.to_bytes(),
+            market: market.key.to_bytes(),
+            key_epoch: super::profile_epoch(&active),
+            terms: args[..EPOCH_TERMS].try_into().map_err(|_| invalid())?,
+        }
+        .verify(&active[super::KEY_END..], &args[EPOCH_TERMS..])
+        .map_err(super::proof_error)?;
+    }
+    let args = &args[..EPOCH_TERMS];
     let start = read_u64(&args[..8])?;
     let end = read_u64(&args[8..16])?;
     let quote = read_u64(&args[16..24])?;

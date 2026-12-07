@@ -55,7 +55,7 @@ fn native_launch_atomically_creates_immutable_mint_and_market_then_settles_first
         (f.trader.user, Account { lamports: 10_000_000_000, ..Account::default() }),
         (f.quote_mint, alloc(spl_token_interface::state::Mint::LEN, QUOTE_TOKEN)),
         (f.quote_user, alloc(spl_token_interface::state::Account::LEN, QUOTE_TOKEN)),
-        (f.trader.held, alloc(ExtensionType::try_calculate_account_len::<TokenAccount>(&[ExtensionType::TransferHookAccount]).unwrap(), TOKEN)),
+        (f.trader.held, alloc(ExtensionType::try_calculate_account_len::<TokenAccount>(&[ExtensionType::TransferHookAccount, ExtensionType::ImmutableOwner]).unwrap(), TOKEN)),
         mollusk_svm::program::keyed_account_for_system_program(),
         fixture_program(VAULT_ID), fixture_program(HOOK_ID), fixture_program(TOKEN), fixture_program(QUOTE_TOKEN), fixture_program(ASSOCIATED_TOKEN),
     ];
@@ -113,7 +113,7 @@ fn native_launch_atomically_creates_immutable_mint_and_market_then_settles_first
     unchanged_failure(&mollusk, &ix(metadata_instruction::update_field(&TOKEN, &f.trader.mint, &f.trader.user,
         spl_token_metadata_interface::state::Field::Name, "Changed".into())), &accounts);
 
-    checked(&mollusk, &ix(initialize_account3(&TOKEN, &f.trader.held, &f.trader.mint, &f.trader.profile).unwrap()), &mut accounts);
+    init_hooked(&mollusk, &mut accounts, &f.trader.held, &f.trader.mint, &f.trader.profile);
     let pq = enroll_fixture(&mollusk, &mut accounts, &f.trader).key;
     let model = Curve::default().quote_trade(Side::Buy, 100 * SCALE).unwrap();
     let intent = f.intent(Operation::CurveBuy, f.quote_user, 0, 100 * SCALE, model.output, model.fee);

@@ -5,6 +5,7 @@
   "hookProgram": "F3uyD8NsH8XQeHb6pgWZBMKHWLDjU761juWQuSZ7tQju",
   "rewardPublisher": "2qTexd5L7oFuh12TUQ761FhbW5uJ4rVZFyJpxsv8F3Jx",
   "upgradeAuthority": "AenuvWFKansXueHqatz6VNeUAm2bb3CTDZ1QH5Syq6yi",
+  "recoveryDelaySlots": 9000,
   "deployed": {
     "source": "CI run 47827274092 (ci/devnet-programs), artifact sbf-devnet, platform-tools v1.57",
     "vault": {

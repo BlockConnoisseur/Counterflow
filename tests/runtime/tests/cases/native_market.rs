@@ -1,17 +1,18 @@
 use super::{
     Account, Context, DECIMALS, DEPLOYMENT, Fixture, HOOK_ID, INIT_HOOK, Instruction, Mint,
     Mollusk, Operation, Pubkey, SYSTEM, TOKEN, TokenAccount, VAULT_ID, balance, checked,
-    clear_logs, enroll_fixture, fixture_program, has_failed_program_log, ix, measure_size, ro,
+    clear_logs, enroll_fixture, fixture_program, has_failed_program_log, init_hooked, ix, measure_size, ro,
     runtime, rw, signer, value,
 };
 use counterflow_bonding_curve::{Amm, Curve, SCALE, SUPPLY, Side};
 use counterflow_runtime_common::{MARKET_GRADUATE, MARKET_INIT, MARKET_SEED, MARKET_SWAP};
 use ml_dsa::{MlDsa44, Signature, signature::Signer};
+use counterflow_authorization::{EPOCH_TERMS, EpochIntent};
 use solana_program::program_pack::Pack;
 use spl_token_2022_interface::{
     extension::{ExtensionType, transfer_hook::instruction},
     instruction::{
-        initialize_account3, initialize_mint2, mint_to_checked,
+        initialize_mint2, mint_to_checked,
     },
 };
 
@@ -190,6 +191,7 @@ impl MarketFixture {
         };
         let base_len = ExtensionType::try_calculate_account_len::<TokenAccount>(&[
             ExtensionType::TransferHookAccount,
+            ExtensionType::ImmutableOwner,
         ])
         .unwrap();
         let mut accounts = vec![
@@ -263,11 +265,7 @@ impl MarketFixture {
             &mut accounts,
         );
         for (account, authority) in [(self.base_vault, self.market), (f.held, f.profile)] {
-            checked(
-                mollusk,
-                &ix(initialize_account3(&TOKEN, &account, &f.mint, &authority).unwrap()),
-                &mut accounts,
-            );
+            init_hooked(mollusk, &mut accounts, &account, &f.mint, &authority);
         }
         checked(
             mollusk,
@@ -715,12 +713,12 @@ fn native_rewards_pay_real_fees_and_reject_duplicate_forged_or_redirected_claims
     holder.mint = f.trader.mint;
     holder.held = Pubkey::find_program_address(&[holder.profile.as_ref(), TOKEN.as_ref(), holder.mint.as_ref()], &ASSOCIATED_TOKEN).0;
     let quote_dest = Pubkey::find_program_address(&[holder.profile.as_ref(), QUOTE_TOKEN.as_ref(), f.quote_mint.as_ref()], &ASSOCIATED_TOKEN).0;
-    let base_len = ExtensionType::try_calculate_account_len::<TokenAccount>(&[ExtensionType::TransferHookAccount]).unwrap();
+    let base_len = ExtensionType::try_calculate_account_len::<TokenAccount>(&[ExtensionType::TransferHookAccount, ExtensionType::ImmutableOwner]).unwrap();
     accounts.extend([(holder.user, Account { lamports: 10_000_000_000, ..Account::default() }),
         (holder.profile, Account::default()), (holder.permit(f.base_vault, holder.held), Account::default()),
         (holder.held, Account { lamports: mollusk.sysvars().rent.minimum_balance(base_len), data: vec![0; base_len], owner: TOKEN, ..Account::default() }),
         (quote_dest, Account { lamports: mollusk.sysvars().rent.minimum_balance(spl_token_interface::state::Account::LEN), data: vec![0; spl_token_interface::state::Account::LEN], owner: QUOTE_TOKEN, ..Account::default() })]);
-    checked(&mollusk, &ix(initialize_account3(&TOKEN, &holder.held, &holder.mint, &holder.profile).unwrap()), &mut accounts);
+    init_hooked(&mollusk, &mut accounts, &holder.held, &holder.mint, &holder.profile);
     checked(&mollusk, &ix(spl_token_interface::instruction::initialize_account3(&QUOTE_TOKEN, &quote_dest, &f.quote_mint, &holder.profile).unwrap()), &mut accounts);
     enroll_fixture(&mollusk, &mut accounts, &holder);
     let start = u64::from_le_bytes(value(&accounts, f.market).data[280..288].try_into().unwrap());
@@ -737,16 +735,38 @@ fn native_rewards_pay_real_fees_and_reject_duplicate_forged_or_redirected_claims
     let epoch = Pubkey::find_program_address(&[b"cf-reward-epoch", f.market.as_ref(), &end.to_le_bytes()], &VAULT_ID).0;
     let receipt = Pubkey::find_program_address(&[b"cf-holder-claim", epoch.as_ref(), holder.user.as_ref()], &VAULT_ID).0;
     accounts.extend([(publisher, Account { lamports: 10_000_000_000, ..Account::default() }), (epoch, Account::default()), (receipt, Account::default())]);
-    let mut publish_data = b"CFEPOCH1".to_vec();
-    for n in [start, end, quote, base] { publish_data.extend_from_slice(&n.to_le_bytes()); }
-    publish_data.extend_from_slice(&root); publish_data.extend_from_slice(&[5; 32]);
-    let publish = Instruction::new_with_bytes(VAULT_ID, &publish_data, vec![signer(publisher), rw(f.market), rw(epoch), ro(SYSTEM)]);
+    // The publisher holds its own ML-DSA-44 profile; each epoch carries a proof over its exact terms.
+    let mut publisher_fixture = Fixture::new();
+    publisher_fixture.user = publisher;
+    publisher_fixture.profile = Pubkey::find_program_address(&[b"cf-profile", publisher.as_ref()], &VAULT_ID).0;
+    accounts.push((publisher_fixture.profile, Account::default()));
+    let publisher_key = enroll_fixture(&mollusk, &mut accounts, &publisher_fixture).key;
+    let key_epoch = u32::from_le_bytes(value(&accounts, publisher_fixture.profile).data[82..86].try_into().unwrap());
+    let publish_with = |quote: u64, key: &ml_dsa::SigningKey<MlDsa44>| {
+        let mut terms = [0u8; EPOCH_TERMS];
+        for (i, n) in [start, end, quote, base].into_iter().enumerate() { terms[i * 8..i * 8 + 8].copy_from_slice(&n.to_le_bytes()); }
+        terms[32..64].copy_from_slice(&root); terms[64..96].copy_from_slice(&[5; 32]);
+        let message = EpochIntent { deployment: DEPLOYMENT, program: VAULT_ID.to_bytes(), publisher: publisher.to_bytes(),
+            profile: publisher_fixture.profile.to_bytes(), market: f.market.to_bytes(), key_epoch, terms: &terms }.signing_bytes();
+        let proof: Signature<MlDsa44> = key.sign(&message);
+        Instruction::new_with_bytes(VAULT_ID, &[b"CFEPOCH1".as_slice(), &terms, proof.encode().as_slice()].concat(),
+            vec![signer(publisher), ro(publisher_fixture.profile), rw(f.market), rw(epoch), ro(SYSTEM)])
+    };
+    let publish = publish_with(quote, &publisher_key);
     reject(&mollusk, &publish, &accounts); // Too early.
     mollusk.warp_to_slot(end + 32);
     let mut unauthorized = publish.clone(); unauthorized.accounts[0] = signer(holder.user);
     reject(&mollusk, &unauthorized, &accounts);
-    let mut excessive = publish.clone(); excessive.data[24..32].copy_from_slice(&(quote + 1).to_le_bytes());
-    reject(&mollusk, &excessive, &accounts);
+    // A valid Ed25519 publisher signature with a proof from any other ML-DSA key is refused.
+    let intruder = ml_dsa::SigningKey::<MlDsa44>::from_seed(&ml_dsa::Seed::from([7; 32]));
+    reject(&mollusk, &publish_with(quote, &intruder), &accounts);
+    // Terms changed after signing are refused.
+    let mut altered = publish.clone(); altered.data[8 + 24..8 + 32].copy_from_slice(&(quote - 1).to_le_bytes());
+    reject(&mollusk, &altered, &accounts);
+    let mut missing_profile = publish.clone(); missing_profile.accounts[1] = ro(holder.profile);
+    reject(&mollusk, &missing_profile, &accounts);
+    // Correctly signed but above the funded holder allocation.
+    reject(&mollusk, &publish_with(quote + 1, &publisher_key), &accounts);
     checked(&mollusk, &publish, &mut accounts);
     reject(&mollusk, &publish, &accounts); // Immutable and non-overlapping.
     let mut claim_data = b"CFHOLD01".to_vec();

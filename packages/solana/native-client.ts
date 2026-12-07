@@ -48,9 +48,32 @@ export interface NativeReceipt {
 }
 export interface NativeReceiptStore { load(): NativeReceipt[]; save(receipts: readonly NativeReceipt[]): void }
 
+/**
+ * Reviewed public deployments. A public genesis is accepted only with exactly these pins:
+ * program accounts, program-data accounts (code, deployment slot and upgrade authority).
+ * Devnet only (deploy/devnet/programs.json). Mainnet and testnet have no reviewed deployment.
+ */
+const UPGRADEABLE = 'BPFLoaderUpgradeab1e11111111111111111111111';
+export const REVIEWED_PUBLIC_DEPLOYMENTS: Readonly<Record<string, readonly NativeProgramIdentity[]>> = {
+  EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG: [
+    { address: address('9PrJMajbAuiGUroFEKLp1v7XFWkyt1dTHTqDznSArcgY'), loader: address(UPGRADEABLE),
+      dataSha256: '736a549ed1c9c893b85afb5ffe5d57e26675832c59ff2ebb1b67a0ae2737f83e',
+      programData: { address: address('5P6HsHMzy1sLWaehWGrAW56S58p5ZAcKBsgSLxrddAH5'), dataSha256: 'a66b397e82ab51063154f781035ef799df3d58d44cf2a5e0b9ac1c44b34efbc0' } },
+    { address: address('F3uyD8NsH8XQeHb6pgWZBMKHWLDjU761juWQuSZ7tQju'), loader: address(UPGRADEABLE),
+      dataSha256: '33229c9a06740d6b6dea111dcd261bb8caade70be7cc4f87553bbb3e1fc408a9',
+      programData: { address: address('Ai2EwgtAogbuo8fKPzbFx7zCgxhYLfswiWiBdu1S4LWi'), dataSha256: '0ae1485ecf20fbc598a29b7364ce70c9713b2597daffd59259d1f48b11ca7e1f' } },
+  ],
+};
+const pinKey = (p: NativeProgramIdentity) => [p.address, p.loader, p.dataSha256.toLowerCase(), p.programData?.address ?? '', p.programData?.dataSha256.toLowerCase() ?? ''].join('|');
+
 export function validateNativeConfiguration(configuration: NativeLocalConfiguration) {
-  // Existing RPC constructor performs strict loopback URL validation before any request.
-  if (PUBLIC_GENESIS.has(configuration.genesis)) throw new Error('Public cluster execution is disabled. Use an explicitly configured local validator.');
+  // The RPC constructor accepts only loopback or a reviewed public endpoint for this genesis.
+  if (PUBLIC_GENESIS.has(configuration.genesis)) {
+    const reviewed = REVIEWED_PUBLIC_DEPLOYMENTS[configuration.genesis];
+    const pins = (list: readonly NativeProgramIdentity[]) => list.map(pinKey).sort().join(';');
+    if (!reviewed) throw new Error('This public cluster has no reviewed Counterflow deployment. Do not sign.');
+    if (pins(configuration.programs) !== pins(reviewed)) throw new Error('Public cluster execution requires the exact reviewed program pins. Do not sign.');
+  }
   address(configuration.genesis);
   if (!configuration.programs.length) throw new Error('Pin the local deployment program identities before signing.');
   const unique = new Set<string>();

@@ -15,7 +15,8 @@ use solana_program::{
 };
 use spl_token_2022_interface::{
     extension::{
-        BaseStateWithExtensions, ExtensionType, StateWithExtensions, transfer_hook::TransferHook,
+        BaseStateWithExtensions, ExtensionType, StateWithExtensions, immutable_owner::ImmutableOwner,
+        transfer_hook::TransferHook,
     },
     instruction::transfer_checked,
     state::{Account, AccountState, Mint},
@@ -562,7 +563,11 @@ fn checked_hook_account(info: &AccountInfo<'_>, mint: &Pubkey) -> Result<Account
         return Err(ProgramError::IncorrectProgramId);
     }
     let data = info.try_borrow_data()?;
-    let state = StateWithExtensions::<Account>::unpack(&data)?.base;
+    let unpacked = StateWithExtensions::<Account>::unpack(&data)?;
+    // ImmutableOwner: otherwise a classical (Ed25519) owner signature could reassign the account,
+    // and its hooked balance, without any transfer reaching the hook. Associated accounts carry it.
+    unpacked.get_extension::<ImmutableOwner>().map_err(|_| ProgramError::InvalidAccountData)?;
+    let state = unpacked.base;
     if state.mint != *mint || state.state != AccountState::Initialized {
         return Err(ProgramError::InvalidAccountData);
     }

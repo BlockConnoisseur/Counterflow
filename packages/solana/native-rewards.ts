@@ -78,8 +78,24 @@ export async function claimHolderRewards(a: NativeMarketAccounts, endSlot: bigin
   return ix(VAULT_PROGRAM, 'CFHOLD01', [...payoutAccounts(a), rw(epoch), rw(receipt)],
     join(integerBytes(endSlot, 8), integerBytes(quote, 8), integerBytes(base, 8), ...proof));
 }
-export async function publishRewardEpoch(publisher: Address, market: Address, start: bigint, end: bigint, quote: bigint, base: bigint, root: Uint8Array, sourceHash: Uint8Array) {
+/** The 96-byte epoch terms: start, end, quote, base (u64 LE), holder root, source digest. */
+export function rewardEpochTerms(start: bigint, end: bigint, quote: bigint, base: bigint, root: Uint8Array, sourceHash: Uint8Array) {
   if (root.length !== 32 || sourceHash.length !== 32) throw new Error('Invalid root or source digest.');
-  return ix(VAULT_PROGRAM, 'CFEPOCH1', [signer(publisher), rw(market), rw(await deriveRewardEpoch(market, end)), ro(SYSTEM_PROGRAM)],
-    join(integerBytes(start, 8), integerBytes(end, 8), integerBytes(quote, 8), integerBytes(base, 8), root, sourceHash));
+  return join(integerBytes(start, 8), integerBytes(end, 8), integerBytes(quote, 8), integerBytes(base, 8), root, sourceHash);
+}
+/**
+ * Exact bytes the publisher's ML-DSA key signs (`counterflow.epoch`, schema 1). `deployment` and
+ * `keyEpoch` come from the publisher's active profile (decodeActiveProfile).
+ */
+export async function rewardEpochSigningBytes(publisher: Address, market: Address, profile: { deployment: Uint8Array; epoch: bigint }, terms: Uint8Array) {
+  if (terms.length !== 96 || profile.deployment.length !== 32) throw new Error('Invalid reward epoch terms.');
+  const [publisherProfile] = await getProgramDerivedAddress({ programAddress: VAULT_PROGRAM, seeds: [utf8('cf-profile'), publicKey(publisher)] });
+  return join(utf8('counterflow.epoch'), Uint8Array.of(1), profile.deployment, publicKey(VAULT_PROGRAM), publicKey(publisher),
+    publicKey(publisherProfile), publicKey(market), integerBytes(profile.epoch, 4), terms);
+}
+export async function publishRewardEpoch(publisher: Address, market: Address, start: bigint, end: bigint, quote: bigint, base: bigint, root: Uint8Array, sourceHash: Uint8Array, mlDsaSignature: Uint8Array) {
+  if (mlDsaSignature.length !== 2420) throw new Error('Reward publication requires the publisher ML-DSA-44 signature.');
+  const [publisherProfile] = await getProgramDerivedAddress({ programAddress: VAULT_PROGRAM, seeds: [utf8('cf-profile'), publicKey(publisher)] });
+  return ix(VAULT_PROGRAM, 'CFEPOCH1', [signer(publisher), ro(publisherProfile), rw(market), rw(await deriveRewardEpoch(market, end)), ro(SYSTEM_PROGRAM)],
+    join(rewardEpochTerms(start, end, quote, base, root, sourceHash), mlDsaSignature));
 }

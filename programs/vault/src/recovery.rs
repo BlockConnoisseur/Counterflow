@@ -15,8 +15,31 @@ use solana_program::{
 
 const DOMAIN: &[u8; 8] = b"CFRECO01";
 const SIZE: usize = 176;
-const DELAY_SLOTS: u64 = 64;
-const MAX_REQUEST_SLOTS: u64 = 512;
+/// Slots between a backup-key recovery request and its earliest completion, during which the
+/// active key can veto. Compile-time (`COUNTERFLOW_RECOVERY_DELAY_SLOTS`); the 64-slot default is
+/// a test fixture. Production builds require at least ~1 day.
+pub(super) const DELAY_SLOTS: u64 = match option_env!("COUNTERFLOW_RECOVERY_DELAY_SLOTS") {
+    Some(value) => parse_slots(value),
+    None => 64,
+};
+#[cfg_attr(not(feature = "production"), allow(dead_code))]
+pub(super) const MIN_PRODUCTION_DELAY_SLOTS: u64 = 216_000;
+#[cfg(feature = "production")]
+const _: () = assert!(DELAY_SLOTS >= MIN_PRODUCTION_DELAY_SLOTS, "production builds require COUNTERFLOW_RECOVERY_DELAY_SLOTS >= 216000 (~1 day)");
+/// A request must leave room to finish after the delay.
+const MAX_REQUEST_SLOTS: u64 = DELAY_SLOTS + 512;
+pub(super) const fn parse_slots(value: &str) -> u64 {
+    let bytes = value.as_bytes();
+    assert!(!bytes.is_empty() && bytes.len() <= 12, "invalid slot count");
+    let (mut i, mut total) = (0, 0u64);
+    while i < bytes.len() {
+        assert!(bytes[i].is_ascii_digit(), "invalid slot count");
+        total = total * 10 + (bytes[i] - b'0') as u64;
+        i += 1;
+    }
+    assert!(total > 0, "invalid slot count");
+    total
+}
 const REQUEST_PENDING: u32 = 201;
 const WAITING_FOR_DELAY: u32 = 202;
 
