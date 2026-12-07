@@ -86,7 +86,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: sbf-devnet
-          path: target/sbf-devnet/
+          # Programs and sums only: cargo-build-sbf also writes throwaway program keypairs.
+          path: |
+            target/sbf-devnet/*.so
+            target/sbf-devnet/SHA256SUMS
           if-no-files-found: error
       - name: Mollusk compiled-program tests
         run: SBF_OUT_DIR="$PWD/target/sbf-runtime" cargo test --locked --manifest-path tests/runtime/Cargo.toml -- --test-threads=1

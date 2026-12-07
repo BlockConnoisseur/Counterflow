@@ -4,5 +4,22 @@
   "vaultProgram": "9PrJMajbAuiGUroFEKLp1v7XFWkyt1dTHTqDznSArcgY",
   "hookProgram": "F3uyD8NsH8XQeHb6pgWZBMKHWLDjU761juWQuSZ7tQju",
   "rewardPublisher": "2qTexd5L7oFuh12TUQ761FhbW5uJ4rVZFyJpxsv8F3Jx",
+  "upgradeAuthority": "AenuvWFKansXueHqatz6VNeUAm2bb3CTDZ1QH5Syq6yi",
+  "deployed": {
+    "source": "CI run 47827274092 (ci/devnet-programs), artifact sbf-devnet, platform-tools v1.57",
+    "vault": {
+      "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
+      "programData": "5P6HsHMzy1sLWaehWGrAW56S58p5ZAcKBsgSLxrddAH5",
+      "slot": 530487717,
+      "elfSha256": "bfb11f70adc1ed7d87aecfaec498b2173eaf73db770fa78c0a3b008402f72d1a"
+    },
+    "hook": {
+      "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
+      "programData": "Ai2EwgtAogbuo8fKPzbFx7zCgxhYLfswiWiBdu1S4LWi",
+      "slot": 530487793,
+      "elfSha256": "031020bc171d09574c6d897da73f13072451fa32279cfcd537eb9fb37c78575b"
+    },
+    "verified": "solana program dump bytes equal the CI artifact for both programs (7 Dec 2026)"
+  },
   "note": "Devnet test identities only. Never reuse for mainnet; production identities are assigned by the authorized release process."
 }
