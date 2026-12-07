@@ -4,7 +4,8 @@
 # 2. Generates a throwaway reward-publisher key, builds the vault with that key compiled in
 #    (never the public fixture) and the transfer hook, both SBPFv3 with locked dependencies.
 # 3. Starts a loopback-only solana-test-validator with both ELFs at their program IDs.
-# 4. Runs tests/connected/native-flow.test.mjs and writes evidence under target/connected/.
+# 4. Runs tests/connected/native-flow.test.mjs (including a validator crash and restart on the same
+#    ledger) and the indexer check, and writes evidence under target/connected/.
 set -euo pipefail
 
 AGAVE_VERSION="${AGAVE_VERSION:-v4.3.2}"
@@ -43,24 +44,18 @@ cargo-build-sbf --tools-version "$PLATFORM_TOOLS" --arch v3 --manifest-path prog
 cargo-build-sbf --tools-version "$PLATFORM_TOOLS" --arch v3 --manifest-path programs/vault/Cargo.toml --sbf-out-dir "$run/sbf" -- --locked
 sha256sum "$run/sbf/"*.so | tee "$run/program-hashes.txt"
 
-solana-test-validator --reset --quiet --ledger "$run/ledger" --bind-address 127.0.0.1 --rpc-port "$RPC_PORT" \
-  --faucet-port "$((RPC_PORT + 1))" --dynamic-port-range "$((RPC_PORT + 10))-$((RPC_PORT + 40))" \
-  --bpf-program "$VAULT_ID" "$run/sbf/counterflow_vault.so" \
-  --bpf-program "$HOOK_ID" "$run/sbf/counterflow_transfer_hook.so" \
-  > "$run/validator.log" 2>&1 &
-validator=$!
-trap 'kill "$validator" 2>/dev/null || true; wait "$validator" 2>/dev/null || true' EXIT
-
+export CONNECTED_RUN="$run" RPC_PORT
+control="$root/scripts/development/connected-validator-control.sh"
+: > "$run/validator.log"
+trap 'bash "$control" stop || true' EXIT
+bash "$control" start
 rpc="http://127.0.0.1:$RPC_PORT/"
-for _ in $(seq 1 120); do
-  if curl -fs "$rpc" -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' | grep -q '"ok"'; then break; fi
-  kill -0 "$validator" 2>/dev/null || { cat "$run/validator.log"; echo "validator exited" >&2; exit 1; }
-  sleep 1
-done
 solana -u "$rpc" feature status txv1aq4pp281K9um3tnPgkfX8UqtFT6wcVW3hNezGLL | tee "$run/feature-tx-v1.txt"
 grep -q "active" "$run/feature-tx-v1.txt" || { echo "Transaction V1 is not active on this validator" >&2; exit 1; }
 
 export COUNTERFLOW_RPC="$rpc" COUNTERFLOW_PUBLISHER_KEYPAIR="$publisher" COUNTERFLOW_EVIDENCE="$run/evidence.json"
+# The flow crashes and restarts the validator through this script (interrupted submission, restart).
+export COUNTERFLOW_VALIDATOR_CONTROL="$control"
 # Sequential: the indexer check consumes the flow's evidence and finalized blocks.
 node --test --test-reporter=spec tests/connected/native-flow.test.mjs 2>&1 | tee "$run/connected.log"
 [[ "${PIPESTATUS[0]}" -eq 0 ]] || exit 1

@@ -4,7 +4,10 @@
 // compiled into the vault via COUNTERFLOW_REWARD_PUBLISHER. Writes evidence to COUNTERFLOW_EVIDENCE.
 // Source requirements: checklist items 2 (v1 envelopes on a real runtime), 4 (connected flow),
 // 7 (hook/permit enforcement, replay, rollback) and 10 (reward publish/claim reconciliation).
+// COUNTERFLOW_VALIDATOR_CONTROL=<connected-validator-control.sh> is required: the flow crashes the
+// validator right after a broadcast and restarts it on the same ledger.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
@@ -373,7 +376,56 @@ test('connected native flow on a real validator', { skip: !endpoint && 'COUNTERF
   assert.deepEqual(decodeHolderClaim(epoch, holder.address, receipt, await account(receipt)), { quote: q, base: b });
   await rejected('duplicate holder claim', holder, [await claimHolderRewards(h.a, end, q, b, [sibling])]);
 
-  // 11. Reconciliation: vault balances equal reserves plus unpaid fee liabilities.
+  // 11. Interrupted submission: the validator is killed right after a broadcast and restarted on the
+  // same ledger. The client recovers only by status lookup and resending the identical signed bytes,
+  // so the order applies exactly once whichever way the crash fell.
+  const control = process.env.COUNTERFLOW_VALIDATOR_CONTROL;
+  assert.ok(control, 'COUNTERFLOW_VALIDATOR_CONTROL is required: crash and restart recovery are part of this flow');
+  await waitFor(evidence.stages.at(-1).signature, 'finalized');
+  const durable = await snapshot();
+  const durableSlot = BigInt(await raw('getSlot', [{ commitment: 'finalized' }]));
+  const pending = await order(h, 'sell', (await tokenAmount(h.a.baseUser)) / 10n);
+  const pendingLife = await freshLifetime();
+  const pendingSigned = await signWith(holder, compileNativeV1(holder.address, [pending.built.instruction(pending.proof)], pendingLife));
+  const pendingWire = getBase64EncodedWireTransaction(pendingSigned);
+  const sendPending = () => raw('sendTransaction', [pendingWire, { encoding: 'base64', skipPreflight: true, maxRetries: 0 }]);
+  const pendingSig = await sendPending();
+  execFileSync('bash', [control, 'crash'], { stdio: 'inherit' });
+  execFileSync('bash', [control, 'start'], { stdio: 'inherit' });
+  assert.equal(await raw('getGenesisHash', []), genesis, 'restart keeps the same ledger and genesis');
+  assert.ok(await landed(evidence.stages[0].signature), 'pre-crash history is still served after restart');
+  let recovered = null, resends = 0;
+  for (let i = 0; i < 240; i++) {
+    const st = (await raw('getSignatureStatuses', [[pendingSig], { searchTransactionHistory: true }])).value[0];
+    if (st?.err) assert.fail(`interrupted order failed on chain: ${json(st.err)}`);
+    if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) { recovered = st; break; }
+    if (!(await raw('isBlockhashValid', [pendingLife.blockhash, { commitment: 'processed' }])).value) break;
+    await sendPending().catch(() => {}); resends++;
+    await sleep(1000);
+  }
+  let interruption;
+  if (recovered) {
+    assert.equal((await h.profile()).nonce, durable.nonce + 1n, 'interrupted order consumed one nonce');
+    assert.deepEqual(await market(), pending.quote.next, 'interrupted order applied exactly once');
+    assert.equal(await tokenAmount(h.a.baseUser), durable.base - pending.quote.input);
+    assert.equal(await tokenAmount(h.a.quoteUser), durable.quote + pending.quote.output);
+    evidence.extraTrades.push(pendingSig);
+    interruption = 'landed';
+  } else {
+    assert.deepEqual(await snapshot(), durable, 'an expired, never-landed submission left no effect');
+    await settle('AMM sell re-signed after interrupted submission', h, await order(h, 'sell', (await tokenAmount(h.a.baseUser)) / 10n));
+    interruption = 'expired unlanded, re-signed with a new lifetime';
+  }
+  const afterRecovery = await snapshot();
+  await sendPending().catch(() => {});
+  await sleep(3000);
+  assert.deepEqual(await snapshot(), afterRecovery, 'resending the interrupted bytes after recovery executes nothing');
+  note('interrupted submission across validator crash and restart', { outcome: interruption, signature: pendingSig, resends, durableSlot: String(durableSlot) });
+  const resumed = await settle('AMM buy after validator restart', h, await order(h, 'buy', 1n * SCALE));
+  assert.ok(BigInt(resumed.slot) > durableSlot, 'post-restart order lands in a later slot');
+  note('trading resumed after restart on the same ledger', { slot: String(resumed.slot) });
+
+  // 12. Reconciliation: vault balances equal reserves plus unpaid fee liabilities.
   const final = decodeNativeRewards(h.a, await account(c.market));
   const s = final.state;
   const quoteLiability = s.fees - final.creatorPaid.quote - final.holderPaid.quote;
