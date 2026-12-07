@@ -12,7 +12,7 @@ import { useApp } from './state.tsx';
 import { Empty, PageHeader, Tag } from './ui.tsx';
 import { Skeleton } from './effects.tsx';
 import { indexedAmount, useNativeData, type IndexedMarket } from './native-data.ts';
-import { NativeSource as Source, nativeMarketStages as stages, nativeTokenSymbol as tokenSymbol, nativeQuoteSymbol as quoteSymbol } from './native-source.tsx';
+import { nativeMarketStages as stages, nativeTokenSymbol as tokenSymbol, nativeQuoteSymbol as quoteSymbol } from './native-source.tsx';
 import { formatAmount, progress } from '../../../packages/protocol/curve.ts';
 
 export function NativeDiscover({ search }: { search: string }) {
@@ -27,10 +27,9 @@ export function NativeDiscover({ search }: { search: string }) {
   if (tab === 'Watchlist') parameters.set('watch', watched);
   const feed = useNativeData<IndexedMarket[]>('/markets?' + parameters);
   const rows = Array.isArray(feed.data?.data) ? feed.data.data : [];
-  return <div className="page-wrap discover-page"><PageHeader title="Discover" description="Every Counterflow token, from first trade to graduation." actions={<a className="button button-primary" href="/launch">Launch a token</a>} />
+  return <div className="page-wrap discover-page"><PageHeader title="Discover" actions={<a className="button button-primary" href="/launch">Launch a token</a>} />
     <nav className="tabs tabs-scroll" aria-label="Market feeds">{['All markets', 'Watchlist'].map(item => <button type="button" key={item} className={tab === item ? 'active' : ''} aria-pressed={tab === item} onClick={() => { setTab(item); setCursor(0); }}>{item}</button>)}<a href="/markets?source=external">External markets</a>{simulationEnabled && <a href="/markets/counterflow">Simulation</a>}</nav>
     <div className="toolbar"><label className="search-box"><Search size={16} /><input type="search" maxLength={128} aria-label="Search native markets" placeholder="Search symbol, mint or market" value={filter} onChange={event => setFilter(event.target.value)} /></label><div className="feed-sort"><Select label="Sort tokens on this page" value={sort} onChange={setSort} options={[{ value: 'newest', label: 'Newest' }, { value: 'volume', label: 'Volume' }, { value: 'progress', label: 'Curve progress' }]} /></div></div>
-    {!simulationEnabled && <Source {...feed} />}
     <nav className="tabs lifecycle-tabs" aria-label="Native lifecycle views">{stages.map(item => <button type="button" key={item.phase} className={stage === item.phase ? 'active' : ''} aria-pressed={stage === item.phase} onClick={() => setStage(item.phase)}>{item.title}</button>)}</nav>
     <div className="lifecycle-grid">{stages.map(item => { const matches = rows.filter(row => row.phase === item.phase).sort((a, b) => sort === 'volume' ? Number(BigInt(b.volumeQuote) - BigInt(a.volumeQuote)) : sort === 'progress' ? b.progress - a.progress : Number(BigInt(b.creationSlot) - BigInt(a.creationSlot)));
       if (simulationEnabled) {

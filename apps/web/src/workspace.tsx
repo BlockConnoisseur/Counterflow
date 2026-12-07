@@ -151,7 +151,7 @@ export function Launch() {
     }
   }
   return <div className="page-wrap launch-layout">
-    <PageHeader title="Launch a token" description="Start with an identity. Review every detail before it goes on-chain." />
+    <PageHeader title="Launch a token" />
     <div className="workspace-grid form-grid">
       <form ref={launchForm} noValidate className="panel form-panel" onSubmit={event => { event.preventDefault(); plan(); }}>
         <div className="region-head"><div><h2>Token identity</h2><p>Metadata appears on the market page.</p></div></div>
@@ -230,7 +230,7 @@ export function Portfolio() {
     return () => controller.abort();
   }, [wallet, canReadMainnet, refresh]);
   return <div className="page-wrap portfolio-page">
-    <PageHeader title="Portfolio" description="Your balances, positions and authorization activity." actions={<a className="button button-secondary" href="/vault">Manage vault</a>} />
+    <PageHeader title="Portfolio" actions={<a className="button button-secondary" href="/vault">Manage vault</a>} />
     <div className="portfolio-summary">
       <section className="portfolio-balance"><div className="region-head"><h2>Wallet balance</h2><Wallet size={20} /></div><strong className="balance-number mono">{canReadMainnet && chain && chain.address === wallet?.address ? (chain.value / 1e9).toLocaleString('en-US', { maximumFractionDigits: 6 }) : '—'}<small>SOL</small></strong>{wallet ? <Address value={wallet.address} label="wallet address" /> : <><p className="muted">Connect your wallet to see your public balance.</p><button className="button button-secondary" type="button" onClick={openWallet}>Connect wallet</button></>}{wallet && canReadMainnet && <><p className="small muted">{chain ? 'Solana RPC · Confirmed, not finalized · Slot ' + chain.slot.toLocaleString() : issue ? 'RPC balance unavailable.' : 'Loading public balance…'}</p>{!chain && !issue && <Skeleton rows={1} />}<button className="button button-secondary" type="button" disabled={!chain && !issue} onClick={() => setRefresh(value => value + 1)}>{!chain && !issue ? 'Refreshing…' : 'Refresh balance'}</button></>}{wallet && !canReadMainnet && <Notice>This account has not authorized Solana mainnet. Select a compatible account to read its public mainnet balance; local claim receipts remain separate.</Notice>}{issue && <Notice error>{issue} Use Refresh balance to retry.</Notice>}</section>
       <section className="portfolio-performance"><div className="region-head"><h2>Profit & loss</h2><Tag>Unavailable</Tag></div><Empty title="A complete history comes first">Performance will appear when settled positions and a reliable cost basis are available.</Empty></section>

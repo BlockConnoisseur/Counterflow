@@ -56,7 +56,7 @@ export function Rewards({ creator = false }: { creator?: boolean }) {
     } finally { submitLock.current = false; setSubmitting(false); }
   }
   return <div className="page-wrap rewards-page">
-    <PageHeader title={creator ? 'Creator rewards' : 'Holder rewards'} description={creator ? 'Your share of fees collected by the tokens you create.' : 'Your share of native trading fees, based on how long you hold.'}
+    <PageHeader title={creator ? 'Creator rewards' : 'Holder rewards'} description={creator ? 'Your share of fees collected by the tokens you create.' : undefined}
       actions={<button aria-busy={!!loading} type="button" className="button button-secondary" onClick={refreshData} disabled={loading || nativeBusy || submitting}><RefreshCw size={16} />{loading ? 'Refreshing…' : 'Refresh'}</button>} />
     <nav className="segmented reward-navigation" aria-label="Reward pages"><a href="/rewards" aria-current={!creator ? 'page' : undefined} className={!creator ? 'active' : ''}>Holder rewards</a><a href="/creator" aria-current={creator ? 'page' : undefined} className={creator ? 'active' : ''}>Creator rewards</a></nav>
     {error && <Notice error>{error}</Notice>}
