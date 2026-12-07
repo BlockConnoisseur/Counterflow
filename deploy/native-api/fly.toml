@@ -1,0 +1,36 @@
+# Fly.io definition for the Counterflow native read API and finalized indexer (prepared, not deployed).
+# Deploying needs the user's authorization and a reviewed public-cluster deployment file. From the
+# repository root, with deploy/native-api/deployment.json present (untracked):
+#   fly deploy . --config deploy/native-api/fly.toml --dockerfile deploy/native-api/Dockerfile
+# Run exactly one machine: the archive on the volume has a single-writer lock and a volume
+# attaches to one machine. Do not scale above 1 or enable auto-stop (ingestion must keep polling).
+# Fly's proxy appends the client address to X-Forwarded-For, which --behind-proxy uses for rate limits.
+app = "counterflow-native-api"  # placeholder: Fly app names are global; set the reserved name
+primary_region = "iad"
+
+[[files]]
+  guest_path = "/config/deployment.json"
+  local_path = "deploy/native-api/deployment.json"
+
+[mounts]
+  source = "counterflow_archive"
+  destination = "/data"
+  initial_size = "1gb"
+
+[http_service]
+  internal_port = 8788
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

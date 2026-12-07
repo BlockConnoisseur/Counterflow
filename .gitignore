@@ -12,6 +12,7 @@ coverage/
 .env*
 !.env.example
 .vercel/
+deploy/native-api/deployment.json
 .counterflow-indexer/
 **/test-ledger/
 **/ledger/

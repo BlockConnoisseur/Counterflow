@@ -119,6 +119,16 @@ jobs:
           grep -q '"freshness":"disabled"' status.json
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8788/api/native/v1/status)" = 405
           docker logs api
+      - name: Root-owned volume is handed to the service user and the service never runs as root
+        run: |
+          mkdir -p rootvol && sudo chown root:root rootvol && sudo chmod 0755 rootvol
+          docker run -d --name api-vol -v "$PWD/rootvol:/data" -v "$PWD/cfg/deployment.json:/config/deployment.json:ro" -p 127.0.0.1:8789:8788 counterflow-native-api
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8789/healthz && break; sleep 1; done
+          curl -fs http://127.0.0.1:8789/healthz
+          uid="$(docker exec api-vol sh -c "awk '/^Uid:/{print \$2}' /proc/1/status")"
+          echo "service uid: $uid"; test "$uid" = "$(docker exec api-vol id -u node)"
+          docker exec -u node api-vol sh -c 'touch /data/.writable && rm /data/.writable'
+          docker logs api-vol
 
   browser:
     name: Browser routes, overflow and accessibility
