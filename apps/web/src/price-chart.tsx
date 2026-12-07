@@ -25,7 +25,7 @@ export function PriceChart({
   source,
   supply,
   quote = "quote",
-  intervals = ["1s", "5s", "15s", "1m", "5m", "15m", "1h", "1d"],
+  intervals = ["1s", "5s", "1m", "5m", "15m"],
   empty,
 }: {
   data: Candle[];
@@ -146,7 +146,7 @@ export function PriceChart({
               scaleMargins: { top: 0.12, bottom: volume ? 0.23 : 0.08 },
             },
             timeScale: {
-              timeVisible: range !== "1d",
+              timeVisible: range !== "1d" && range !== "24h",
               secondsVisible: range.endsWith("s"),
               borderColor: color("--line-soft"),
               rightOffset: 5,

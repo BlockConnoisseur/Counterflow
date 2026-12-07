@@ -187,7 +187,7 @@ export function Terminal({ id }: { id: string }) {
 function ExternalOrSampleTerminal({ id }: { id: string }) {
   const sample = id === 'counterflow';
   const { snapshot, favorites, toggleFavorite, simulationEnabled, setSimulationEnabled } = useApp();
-  const [range, setRange] = useState('1h');
+  const [range, setRange] = useState(sample ? '1m' : '1h');
   const [market, setMarket] = useState<Market>();
   const [live, setLive] = useState<Candle[]>([]);
   const [error, setError] = useState('');
@@ -239,7 +239,7 @@ function ExternalOrSampleTerminal({ id }: { id: string }) {
       { label: 'Holders', value: displayCount(market?.token_x.holders) },
       { label: 'Trading', value: 'Read only' },
     ]}
-    chart={<>{error && <Notice error>{error} <button className="text-link" type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></Notice>}{loading ? <section className="panel chart-panel"><Skeleton rows={5} /></section> : <PriceChart quote={sample ? "USDC" : market?.token_y?.symbol ?? "quote"} supply={sample ? 1e9 : undefined} intervals={sample ? undefined : ["5m", "15m", "1h", "1d"]} sample={sample} unavailable={sample && !simulationEnabled} data={sample ? model : live} range={range} onRange={setRange} empty={sample && !simulationEnabled ? <Empty title="CFLOW isn’t trading yet">Native markets open after the contracts are audited and deployed. Turn on Simulation to try the terminal with sample data.<button type="button" className="button button-secondary" onClick={() => setSimulationEnabled(true)}>Turn on Simulation</button></Empty> : undefined} />}</>}
+    chart={<>{error && <Notice error>{error} <button className="text-link" type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></Notice>}{loading ? <section className="panel chart-panel"><Skeleton rows={5} /></section> : <PriceChart quote={sample ? "USDC" : market?.token_y?.symbol ?? "quote"} supply={sample ? 1e9 : undefined} intervals={sample ? undefined : ["5m", "30m", "1h", "4h"]} sample={sample} unavailable={sample && !simulationEnabled} data={sample ? model : live} range={range} onRange={setRange} empty={sample && !simulationEnabled ? <Empty title="CFLOW isn’t trading yet">Native markets open after the contracts are audited and deployed. Turn on Simulation to try the terminal with sample data.<button type="button" className="button button-secondary" onClick={() => setSimulationEnabled(true)}>Turn on Simulation</button></Empty> : undefined} />}</>}
     tabs={TERMINAL_TABS} tab={tab} onTab={setTab}
     panel={tab === 'Activity' ? <TerminalActivity native={sample} id={id} receipts={snapshot?.history.filter(item => ['buy', 'sell', 'graduate'].includes(item.action)) ?? []} /> :
       tab === 'Holders' ? <dl className="quote-details padded"><div><dt>Base mint holder count</dt><dd>{!sample && market?.token_x.holders !== undefined ? market.token_x.holders.toLocaleString() : 'Unavailable'}</dd></div><div><dt>Source</dt><dd>{sample ? 'No issued mint' : 'Meteora index'}</dd></div></dl> :

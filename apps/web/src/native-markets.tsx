@@ -27,7 +27,7 @@ function MarketHolders({ market }: { market: string }) {
 }
 export function NativeTerminal({ id }: { id: string }) {
   const feed = useNativeData<IndexedMarket>('/markets/' + id);
-  const [range, setRange] = useState('1h'), [tab, setTab] = useTerminalTab(TERMINAL_TABS);
+  const [range, setRange] = useState('1m'), [tab, setTab] = useTerminalTab(TERMINAL_TABS);
   const interval = ({ '1s': 1, '5s': 5, '15s': 15, '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '1d': 86400 } as Record<string, number>)[range];
   const candles = useNativeData<IndexedCandle[]>('/markets/' + id + '/candles?interval=' + interval + '&limit=200');
   const market = feed.data?.data && !Array.isArray(feed.data.data) ? feed.data.data : undefined;

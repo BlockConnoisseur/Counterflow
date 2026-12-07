@@ -85,7 +85,7 @@ float fbm(vec2 p) { float v = 0., a = .5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
   for (int i = 0; i < 5; i++) { v += a * n(p); p = m * p; a *= .5; } return v; }
 void main() {
   vec2 uv = gl_FragCoord.xy / r, p = (gl_FragCoord.xy - .5 * r) / r.y;
-  float T = t * .13;
+  float T = t * .045;
   vec2 q = vec2(fbm(p * 1.3 + vec2(0., T)), fbm(p * 1.3 + vec2(5.2, -T)));
   vec2 w = vec2(fbm(p * 1.5 + 3. * q + vec2(1.7, 9.2) + T * 1.4), fbm(p * 1.5 + 3. * q + vec2(8.3, 2.8) - T * 1.1));
   float f = fbm(p * 1.7 + 3. * w);
@@ -97,7 +97,7 @@ void main() {
   col += c3 * (b1 + b2) * .35 * (.4 + f);
   for (float l = 0.; l < 2.; l++) {
     float s = l < .5 ? 70. : 130.;
-    vec2 g = p * s + vec2(t * (l < .5 ? .9 : -.45), 0.);
+    vec2 g = p * s + vec2(t * (l < .5 ? .35 : -.18), 0.);
     vec2 id = floor(g), c = fract(g) - .5;
     float k = h(id);
     if (k > .975) {
@@ -131,7 +131,9 @@ export function NebulaField() {
       // Without a GPU every frame is CPU work that competes with input: use the still CSS sky instead.
       const info = gl.getExtension('WEBGL_debug_renderer_info');
       const renderer = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
-      if (/swiftshader|llvmpipe|software|basic render/i.test(renderer)) { gl.getExtension('WEBGL_lose_context')?.loseContext(); setFallback('still'); return undefined; }
+      // Without a GPU every frame is CPU work: keep the same sky, drawn smaller and less often, so it still matches everywhere.
+      const software = /swiftshader|llvmpipe|software|basic render/i.test(renderer);
+      document.documentElement.dataset.sky = software ? 'software' : 'gpu';
       const compile = (type: number, source: string) => { const shader = gl.createShader(type)!; gl.shaderSource(shader, source); gl.compileShader(shader); return shader; };
       const program = gl.createProgram()!;
       gl.attachShader(program, compile(gl.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0., 1.); }'));
@@ -153,7 +155,7 @@ export function NebulaField() {
         gl.uniform3fv(u('c2'), p.c2); gl.uniform3fv(u('c3'), p.c3); gl.uniform3fv(u('c4'), p.c4); gl.uniform1f(u('star'), p.star);
       };
       const resize = () => {
-        const scale = Math.min(devicePixelRatio || 1, 2) * (innerWidth > 900 ? .34 : .45);
+        const scale = software ? .16 : Math.min(devicePixelRatio || 1, 2) * (innerWidth > 900 ? .34 : .45);
         canvas.width = Math.max(1, Math.round(innerWidth * scale)); canvas.height = Math.max(1, Math.round(innerHeight * scale));
         gl.viewport(0, 0, canvas.width, canvas.height); gl.uniform2f(u('r'), canvas.width, canvas.height);
       };
@@ -161,7 +163,7 @@ export function NebulaField() {
       const paused = () => media.matches || document.hidden || root.dataset.motion === 'paused';
       // Up to 60 fps: the sky keeps drifting through scrolls and clicks instead of stopping and restarting.
       const tick = (now: number) => {
-        if (now - last >= 15) { last = now; render(now); }
+        if (now - last >= (software ? 66 : 15)) { last = now; render(now); }
         frame = paused() ? 0 : requestAnimationFrame(tick);
       };
       const sync = () => { if (paused()) { cancelAnimationFrame(frame); frame = 0; render(performance.now()); } else if (!frame) frame = requestAnimationFrame(tick); };
@@ -178,9 +180,8 @@ export function NebulaField() {
     const id = w.requestIdleCallback ? w.requestIdleCallback(() => { cleanup = setup(); }, { timeout: 2000 }) : window.setTimeout(() => { cleanup = setup(); }, 800);
     return () => { if (w.cancelIdleCallback) w.cancelIdleCallback(id); else clearTimeout(id); cleanup?.(); };
   }, []);
-  return fallback
-    ? <div className={'gradient-field' + (fallback === 'still' ? ' is-still' : '')} aria-hidden="true"><i /><i /><i /><i /></div>
-    : <canvas ref={ref} className="nebula-field" aria-hidden="true" />;
+  // A rendered frame of the same sky paints first and stands in wherever WebGL is unavailable, so every browser shows one background.
+  return <>{!fallback && <canvas ref={ref} className="nebula-field" aria-hidden="true" />}<div className="nebula-still" aria-hidden="true" /></>;
 }
 
 export function Starfield({ paused = false }: { paused?: boolean }) {

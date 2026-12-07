@@ -1381,3 +1381,10 @@ dialog::backdrop { backdrop-filter: none; background: color-mix(in srgb,var(--ca
 .dialog-nav a { width: auto; margin-inline: -12px; }
 .dialog-nav a:hover { text-decoration: none; }
 .dialog-nav a:is(:hover,[aria-current]) { background: var(--glass-light); color: var(--text); }
+
+/* Nebula still: same sky as the shader, shown until WebGL is ready and wherever it can't run */
+.nebula-still { position: fixed; inset: -6%; z-index: -1; pointer-events: none; background: url('/nebula.webp') center / cover; opacity: .62; animation: nebula-drift 140s ease-in-out infinite alternate; }
+.nebula-field.is-ready + .nebula-still { opacity: 0; animation: none; }
+@keyframes nebula-drift { from { transform: translate3d(-2%,-1%,0) scale(1.02); } to { transform: translate3d(2%,1.5%,0) scale(1.06); } }
+:root[data-theme='light'] .nebula-still { filter: invert(1) hue-rotate(180deg); opacity: .4; }
+@media (prefers-reduced-motion: reduce) { .nebula-still { animation: none; } }

@@ -40,7 +40,7 @@ export async function getMarket(address: string, signal: AbortSignal) {
 }
 
 export async function getCandles(address: string, range: string, signal: AbortSignal) {
-  if (!isAddress(address) || !['5m', '15m', '1h', '1d'].includes(range)) throw new Error('Invalid chart selection.');
+  if (!isAddress(address) || !['5m', '30m', '1h', '4h'].includes(range)) throw new Error('Invalid chart selection.');
   const body = await request<{ data: Candle[] }>('/pools/' + address + '/ohlcv?timeframe=' + range, signal);
   if (!Array.isArray(body.data)) return [];
   return body.data.filter(row => [row.timestamp, row.open, row.high, row.low, row.close, row.volume].every(Number.isFinite))
