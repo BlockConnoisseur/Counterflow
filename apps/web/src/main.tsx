@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import '@fontsource-variable/bricolage-grotesque/standard.css';
+import './fonts.css';
 import '@fontsource/ibm-plex-mono/latin-400.css';
 import '@fontsource/ibm-plex-mono/latin-500.css';
 import { navigate, StateProvider, useRoute } from './state.tsx';
@@ -32,11 +32,13 @@ const SettingsPage = route(() => import('./workspace.tsx'), module => module.Set
 const Vault = route(() => import('./workspace.tsx'), module => module.Vault);
 const Rewards = route(() => import('./rewards.tsx'), module => module.Rewards);
 const Docs = route(() => import('./docs.tsx'), module => module.Docs);
-// Warm every route chunk once the first page is idle, so later navigation never waits on a download.
+// Warm every route chunk on the visitor's first interaction (a pointer move, touch or key), so navigation
+// never waits on a download, while the first page loads with nothing competing for the main thread.
 const warmRoutes = () => { routeLoaders.forEach(load => void load()); };
 if (typeof window !== 'undefined') {
-  const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-  if (idle) idle(warmRoutes, { timeout: 2000 }); else setTimeout(warmRoutes, 1200);
+  const events = ['pointermove', 'pointerdown', 'touchstart', 'keydown', 'scroll'] as const;
+  const once = () => { events.forEach(name => removeEventListener(name, once)); setTimeout(warmRoutes, 0); };
+  events.forEach(name => addEventListener(name, once, { passive: true }));
 }
 
 const pageMetadata: Record<string, [string, string]> = {

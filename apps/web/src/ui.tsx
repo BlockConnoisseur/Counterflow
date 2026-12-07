@@ -6,7 +6,7 @@ import { shortId } from './data.ts';
 import { NebulaField, Select, Skeleton, useSegmentThumbs } from './effects.tsx';
 import { Glyph, glyphFor, type GlyphName } from './glyphs.tsx';
 import emblem from '../../../assets/brand/Counterflow_Brand_Kit/brand/favicon-64.png';
-import orbital from '../../../assets/brand/Counterflow_Brand_Kit/brand/logo-selected.webp';
+const orbital = '/brand/orbital-640.webp';
 const TurnkeyIntegration = lazy(() => import('./turnkey.tsx'));
 class WalletBoundary extends Component<{ children: ReactNode; request: number }, { failed: boolean; dismissed: boolean }> {
   state = { failed: false, dismissed: false };

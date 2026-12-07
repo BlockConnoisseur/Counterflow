@@ -5,7 +5,6 @@ import { CounterSeal, Reveal, Skeleton, Starfield } from './effects.tsx';
 import SpotlightCard from './components/SpotlightCard.tsx';
 import { BrandMark } from './ui.tsx';
 import { indexedAmount, useNativeData, type IndexedMarket } from './native-data.ts';
-import logo from '../../../assets/brand/Counterflow_Brand_Kit/brand/logo-selected.webp';
 
 function SecuritySequence() {
   const [step, setStep] = useState(0);
@@ -48,7 +47,7 @@ export function Overview() {
       <Starfield paused={false} />
       <div className="home-container hero-composition">
         <div className="space-hero-copy"><h1>Value flows<br />forward.<br /><span>Verification<br />flows back.</span></h1><p>A Solana token launchpad built around independent authorization.</p><div className="hero-actions"><a className="button button-primary" href="/launch">Launch a token<ArrowUpRight size={16} aria-hidden="true" /></a></div></div>
-        <div className="orbital-visual" aria-hidden="true"><img className="orbital-logo" src={logo} alt="" width="1254" height="1254" fetchPriority="high" /><div className="halftone-wave" /></div>
+        <div className="orbital-visual" aria-hidden="true"><img className="orbital-logo" src="/brand/orbital-1254.webp" srcSet="/brand/orbital-640.webp 640w, /brand/orbital-1254.webp 1254w" sizes="(max-width: 820px) 90vw, 71vw" alt="" width="1254" height="1254" fetchPriority="high" /><div className="halftone-wave" /></div>
       </div>
     </section>
     <section className="security-section home-container" id="security"><Reveal className="security-layout"><div className="section-copy"><span className="section-symbol"><Glyph name="vault" size={32} /></span><h2>An independent layer of authorization.</h2><p>One key should not be the entire story. Counterflow binds a separate credential to the action you intend to take.</p><p className="secondary-copy">The economic action moves forward. Its independent proof verifies the amount, destination and limits.</p><a className="text-link" href="/docs">Read how authorization works</a></div><SecuritySequence /></Reveal></section>
