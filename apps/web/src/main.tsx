@@ -8,7 +8,6 @@ import { AppToaster, BrandMark, Empty, PageHeader, Shell } from './ui.tsx';
 import { Skeleton } from './effects.tsx';
 import { Overview } from './landing.tsx';
 import { NativeDiscover } from './native-discover.tsx';
-import { Docs } from './docs.tsx';
 import './styles.css';
 import './space.css';
 // A code-split page that renders directly once its module is loaded. React throttles a
@@ -32,6 +31,7 @@ const Protocol = route(() => import('./workspace.tsx'), module => module.Protoco
 const SettingsPage = route(() => import('./workspace.tsx'), module => module.SettingsPage);
 const Vault = route(() => import('./workspace.tsx'), module => module.Vault);
 const Rewards = route(() => import('./rewards.tsx'), module => module.Rewards);
+const Docs = route(() => import('./docs.tsx'), module => module.Docs);
 // Warm every route chunk once the first page is idle, so later navigation never waits on a download.
 const warmRoutes = () => { routeLoaders.forEach(load => void load()); };
 if (typeof window !== 'undefined') {
@@ -40,7 +40,7 @@ if (typeof window !== 'undefined') {
 }
 
 const pageMetadata: Record<string, [string, string]> = {
-  '/': ['Counterflow — Value flows forward. Verification flows back.', 'Independent authorization and native market infrastructure on Solana. Explore Counterflow’s trading and security model.'],
+  '/': ['Counterflow — Value flows forward. Verification flows back.', 'A Solana token launchpad built around independent authorization.'],
   '/discover': ['Discover | Counterflow', 'Follow Counterflow native market availability and explore external read-only Solana market data.'],
   '/markets': ['Markets | Counterflow', 'Explore native market status and external indexed pools, with clear sources and execution availability.'],
   '/launch': ['Launch a token | Counterflow', 'Prepare and save a token configuration with transparent fees, authorities and publication requirements.'],

@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Activity, ArrowUpRight, BookOpen, ChevronDown, Coins, Command, Compass, Copy, FlaskConical, Gift, Rocket, ScanSearch, Sparkles, LockKeyhole, Menu, PanelTop, Plus, Search, Settings, Wallet, X } from 'lucide-react';
+import { Activity, ArrowUpRight, BookOpen, ChevronDown, ChevronRight, Coins, Command, Compass, Copy, FlaskConical, Gift, Rocket, ScanSearch, Sparkles, LockKeyhole, Menu, PanelTop, Plus, Search, Settings, Wallet, X } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { navigate, useApp } from './state.tsx';
 import { shortId } from './data.ts';
@@ -180,8 +180,8 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
           {wallets.length ? wallets.map(entry => <button className="wallet-option" key={entry.name} type="button" disabled={walletBusy} onClick={async () => {
             setWalletBusy(true);
             try { await connectWallet(entry); } catch { /* Connection error is shown by the wallet controller. */ } finally { setWalletBusy(false); }
-          }}><Wallet size={20} />{entry.name}<ChevronDown size={16} /></button>) : <Notice>No Solana wallet found in this browser. Install Phantom, Solflare or Backpack, or continue with Turnkey below.</Notice>}
-          <button className="wallet-option" type="button" disabled={walletBusy} onClick={() => { setPanel(null); setTurnkeyRequest(value => value + 1); }}><LockKeyhole size={20} />Continue with Turnkey<ChevronDown size={16} /></button>
+          }}>{entry.icon ? <img className="wallet-icon" src={entry.icon} alt="" width={20} height={20} /> : <Wallet size={20} aria-hidden="true" />}<span>{entry.name}</span><ChevronRight size={16} aria-hidden="true" /></button>) : <Notice>No Solana wallet found in this browser. Install Phantom, Solflare or Backpack, or continue with Turnkey below.</Notice>}
+          <button className="wallet-option" type="button" disabled={walletBusy} onClick={() => { setPanel(null); setTurnkeyRequest(value => value + 1); }}><LockKeyhole size={20} aria-hidden="true" /><span>Continue with Turnkey</span><ChevronRight size={16} aria-hidden="true" /></button>
         </>}
       {wallet && <>
         {wallet.accounts.length > 1 && !walletBusy && !nativeBusy && <div className="field"><span>Authorized account</span><Select label="Authorized wallet account" value={wallet.address} options={wallet.accounts.map(account => ({ value: account.address, label: account.label ? account.label + ' · ' + shortId(account.address) : shortId(account.address) }))} onChange={value => {

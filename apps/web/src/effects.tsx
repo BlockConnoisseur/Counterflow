@@ -120,53 +120,68 @@ const nebulaPalette = {
  *  Rendered at reduced resolution, at most 30 fps; one still frame for reduced motion, hidden tabs and the motion toggle. */
 export function NebulaField() {
   const ref = useRef<HTMLCanvasElement>(null);
-  const [fallback, setFallback] = useState(false);
+  const [fallback, setFallback] = useState<boolean | 'still'>(false);
   useEffect(() => {
-    const canvas = ref.current;
-    const gl = canvas?.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' });
-    if (!canvas || !gl) { setFallback(true); return; }
-    const compile = (type: number, source: string) => { const shader = gl.createShader(type)!; gl.shaderSource(shader, source); gl.compileShader(shader); return shader; };
-    const program = gl.createProgram()!;
-    gl.attachShader(program, compile(gl.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0., 1.); }'));
-    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, nebulaShader));
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { setFallback(true); return; }
-    gl.useProgram(program);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const attribute = gl.getAttribLocation(program, 'a');
-    gl.enableVertexAttribArray(attribute); gl.vertexAttribPointer(attribute, 2, gl.FLOAT, false, 0, 0);
-    const u = (name: string) => gl.getUniformLocation(program, name);
-    const root = document.documentElement;
-    const media = matchMedia('(prefers-reduced-motion: reduce)');
-    const start = performance.now() - 40000;
-    let frame = 0, last = 0;
-    const palette = () => {
-      const p = root.dataset.theme === 'light' ? nebulaPalette.light : nebulaPalette.dark;
-      gl.uniform3fv(u('c2'), p.c2); gl.uniform3fv(u('c3'), p.c3); gl.uniform3fv(u('c4'), p.c4); gl.uniform1f(u('star'), p.star);
+    // Compile and start the sky only once the page is idle, so it never delays first paint or the first click.
+    let cleanup: (() => void) | undefined;
+    const setup = (): (() => void) | undefined => {
+      const canvas = ref.current;
+      const gl = canvas?.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' });
+      if (!canvas || !gl) { setFallback(true); return undefined; }
+      // Without a GPU every frame is CPU work that competes with input: use the still CSS sky instead.
+      const info = gl.getExtension('WEBGL_debug_renderer_info');
+      const renderer = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+      if (/swiftshader|llvmpipe|software|basic render/i.test(renderer)) { gl.getExtension('WEBGL_lose_context')?.loseContext(); setFallback('still'); return undefined; }
+      const compile = (type: number, source: string) => { const shader = gl.createShader(type)!; gl.shaderSource(shader, source); gl.compileShader(shader); return shader; };
+      const program = gl.createProgram()!;
+      gl.attachShader(program, compile(gl.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0., 1.); }'));
+      gl.attachShader(program, compile(gl.FRAGMENT_SHADER, nebulaShader));
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { setFallback(true); return undefined; }
+      gl.useProgram(program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      const attribute = gl.getAttribLocation(program, 'a');
+      gl.enableVertexAttribArray(attribute); gl.vertexAttribPointer(attribute, 2, gl.FLOAT, false, 0, 0);
+      const u = (name: string) => gl.getUniformLocation(program, name);
+      const root = document.documentElement;
+      const media = matchMedia('(prefers-reduced-motion: reduce)');
+      const start = performance.now() - 40000;
+      let frame = 0, last = 0;
+      const palette = () => {
+        const p = root.dataset.theme === 'light' ? nebulaPalette.light : nebulaPalette.dark;
+        gl.uniform3fv(u('c2'), p.c2); gl.uniform3fv(u('c3'), p.c3); gl.uniform3fv(u('c4'), p.c4); gl.uniform1f(u('star'), p.star);
+      };
+      const resize = () => {
+        const scale = Math.min(devicePixelRatio || 1, 2) * (innerWidth > 900 ? .34 : .45);
+        canvas.width = Math.max(1, Math.round(innerWidth * scale)); canvas.height = Math.max(1, Math.round(innerHeight * scale));
+        gl.viewport(0, 0, canvas.width, canvas.height); gl.uniform2f(u('r'), canvas.width, canvas.height);
+      };
+      const render = (now: number) => { gl.uniform1f(u('t'), (now - start) / 1000); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+      const paused = () => media.matches || document.hidden || root.dataset.motion === 'paused';
+      // Scrolling and pressing get the GPU to themselves: the sky holds still until input settles.
+      let quietUntil = 0;
+      const hold = () => { quietUntil = performance.now() + 180; };
+      const tick = (now: number) => {
+        if (now >= quietUntil && now - last >= 33) { last = now; render(now); }
+        frame = paused() ? 0 : requestAnimationFrame(tick);
+      };
+      const sync = () => { if (paused()) { cancelAnimationFrame(frame); frame = 0; render(performance.now()); } else if (!frame) frame = requestAnimationFrame(tick); };
+      const onResize = () => { resize(); render(performance.now()); };
+      palette(); resize();
+      render(performance.now()); sync(); canvas.classList.add('is-ready');
+      const observer = new MutationObserver(() => { palette(); render(performance.now()); sync(); });
+      observer.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-motion'] });
+      addEventListener('resize', onResize); addEventListener('scroll', hold, { passive: true, capture: true }); addEventListener('wheel', hold, { passive: true }); addEventListener('pointerdown', hold, { passive: true }); addEventListener('touchmove', hold, { passive: true }); document.addEventListener('visibilitychange', sync); media.addEventListener('change', sync);
+      canvas.addEventListener('webglcontextlost', () => setFallback(true));
+      return () => { cancelAnimationFrame(frame); observer.disconnect(); removeEventListener('resize', onResize); removeEventListener('scroll', hold, { capture: true }); removeEventListener('wheel', hold); removeEventListener('pointerdown', hold); removeEventListener('touchmove', hold); document.removeEventListener('visibilitychange', sync); media.removeEventListener('change', sync); };
     };
-    const resize = () => {
-      const scale = Math.min(devicePixelRatio || 1, 2) * (innerWidth > 900 ? .5 : .6);
-      canvas.width = Math.max(1, Math.round(innerWidth * scale)); canvas.height = Math.max(1, Math.round(innerHeight * scale));
-      gl.viewport(0, 0, canvas.width, canvas.height); gl.uniform2f(u('r'), canvas.width, canvas.height);
-    };
-    const render = (now: number) => { gl.uniform1f(u('t'), (now - start) / 1000); gl.drawArrays(gl.TRIANGLES, 0, 3); };
-    const paused = () => media.matches || document.hidden || root.dataset.motion === 'paused';
-    const tick = (now: number) => {
-      if (now - last >= 33) { last = now; render(now); }
-      frame = paused() ? 0 : requestAnimationFrame(tick);
-    };
-    const sync = () => { if (paused()) { cancelAnimationFrame(frame); frame = 0; render(performance.now()); } else if (!frame) frame = requestAnimationFrame(tick); };
-    const onResize = () => { resize(); render(performance.now()); };
-    palette(); resize(); render(performance.now()); sync();
-    const observer = new MutationObserver(() => { palette(); render(performance.now()); sync(); });
-    observer.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-motion'] });
-    addEventListener('resize', onResize); document.addEventListener('visibilitychange', sync); media.addEventListener('change', sync);
-    canvas.addEventListener('webglcontextlost', () => setFallback(true));
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', sync); media.removeEventListener('change', sync); };
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    const id = w.requestIdleCallback ? w.requestIdleCallback(() => { cleanup = setup(); }, { timeout: 2000 }) : window.setTimeout(() => { cleanup = setup(); }, 800);
+    return () => { if (w.cancelIdleCallback) w.cancelIdleCallback(id); else clearTimeout(id); cleanup?.(); };
   }, []);
   return fallback
-    ? <div className="gradient-field" aria-hidden="true"><i /><i /><i /><i /></div>
+    ? <div className={'gradient-field' + (fallback === 'still' ? ' is-still' : '')} aria-hidden="true"><i /><i /><i /><i /></div>
     : <canvas ref={ref} className="nebula-field" aria-hidden="true" />;
 }
 

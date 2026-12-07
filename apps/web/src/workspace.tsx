@@ -155,7 +155,7 @@ export function Launch() {
     <div className="workspace-grid form-grid">
       <form ref={launchForm} noValidate className="panel form-panel" onSubmit={event => { event.preventDefault(); plan(); }}>
         <div className="region-head"><div><h2>Token identity</h2><p>Metadata appears on the market page.</p></div></div>
-        <label className="upload-zone">{image ? <img src={image.url} alt="Selected token artwork" width="74" height="74" /> : <ImagePlus size={24} aria-hidden="true" />}<strong>{image ? image.name : 'Upload token artwork'}</strong><small>PNG, JPEG or WebP · Up to 5 MB</small><input aria-label="Token image" type="file" accept="image/png,image/jpeg,image/webp" onChange={event => {
+        <label className="upload-zone">{image ? <img src={image.url} alt="Selected token artwork" width="74" height="74" /> : <ImagePlus size={24} aria-hidden="true" />}<strong>{image ? image.name : 'Upload token artwork'}</strong><small>PNG, JPEG or WebP · Up to 5 MB</small><input id="token-image-input" aria-label="Token image" type="file" accept="image/png,image/jpeg,image/webp" onChange={event => {
           const file = event.target.files?.[0];
           if (!file) return;
           setPrepared(undefined);
@@ -173,7 +173,7 @@ export function Launch() {
       </form>
       <aside className="panel form-panel launch-preview">
         <div className="region-head"><div><h2>Token preview</h2><p>Updates as you create.</p></div></div>
-        <div className="token-preview">{image ? <img src={image.url} width={64} height={64} alt={draft.name ? draft.name + ' token artwork' : 'Uploaded token artwork'} /> : <span className="market-mark"><Coins size={24} aria-hidden="true" /></span>}<div><h3>{draft.name || 'Token name'}</h3><span className="mono muted">{draft.symbol || 'Ticker'}</span></div></div>
+        <div className="token-preview">{image ? <img src={image.url} width={64} height={64} alt={draft.name ? draft.name + ' token artwork' : 'Uploaded token artwork'} /> : <label className="token-art-slot" htmlFor="token-image-input"><ImagePlus size={20} aria-hidden="true" /><span className="sr-only">Add token artwork</span></label>}<div><h3>{draft.name || 'Token name'}</h3><span className="mono muted">{draft.symbol || 'Ticker'}</span></div></div>
         {draft.description && <p className="muted">{draft.description}</p>}
         <dl className="quote-details">
           <div><dt>Model supply</dt><dd>1,000,000,000</dd></div><div><dt>Starting / graduation FDV</dt><dd>5K / 50K USDC</dd></div>

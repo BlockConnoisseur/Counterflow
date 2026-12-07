@@ -17,6 +17,8 @@ export const displayMoney = (value: number | string | undefined) => value === un
   ? '—' : new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2, currency: 'USD', style: 'currency' }).format(Number(value));
 export const displayPrice = (value: number | undefined) => value === undefined || !Number.isFinite(value)
   ? '—' : value.toLocaleString('en-US', { maximumSignificantDigits: 6 });
+export const displayCount = (value: number | undefined) => value === undefined || !Number.isFinite(value)
+  ? '—' : new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(value);
 export const shortId = (value: string) => value.length <= 12 ? value : value.slice(0, 4) + '…' + value.slice(-4);
 export const isAddress = (value: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value);
 

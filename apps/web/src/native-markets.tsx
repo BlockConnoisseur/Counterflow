@@ -61,7 +61,7 @@ export function NativeTerminal({ id }: { id: string }) {
 }
 export function NativePortfolio() {
   const { wallet, openWallet } = useApp();
-  return wallet ? <WalletPositions owner={wallet.address} /> : <section className="panel padded"><Empty title="Connect to view your native positions">Wallet and protected-vault holdings are read from finalized native history.</Empty><button type="button" className="button button-primary" onClick={openWallet}>Connect wallet</button></section>;
+  return wallet ? <WalletPositions owner={wallet.address} /> : <section className="panel padded"><Empty title="Connect to view your native positions"><p>Wallet and protected-vault holdings are read from finalized native history.</p><button type="button" className="button button-primary empty-action" onClick={openWallet}>Connect wallet</button></Empty></section>;
 }
 function WalletPositions({ owner }: { owner: string }) {
   const feed = useNativeData<IndexedHolding[]>('/wallets/' + owner + '/holdings?limit=200');

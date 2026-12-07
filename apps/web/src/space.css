@@ -1286,3 +1286,91 @@ a.button[aria-disabled='true'] { pointer-events: none; }
 .mock-data-toggle[aria-pressed='true'] .sim-icon { color: var(--warm-ivory); }
 @media (max-width: 540px) { .mock-data-toggle .sim-icon { display: none; } }
 @media (max-width: 359px) { .app-topbar .mock-data-toggle .sim-icon { display: none; } }
+
+/* ── First-visit polish ──────────────────────────────────────────────────────── */
+/* Headlines never strand one word on the last line; body text avoids orphans. */
+:is(h1,h2,h3) { text-wrap: balance; }
+p { text-wrap: pretty; }
+/* Changing figures hold their width. */
+:is(table,dd,output,kbd,.tag,.metric-strip,.amount-box,.preset-row,.token-row-numbers,.ohlc,.preview-market-row,.quote-details,.portfolio-summary,.term-head,.term-status,.price-value) { font-variant-numeric: tabular-nums; }
+/* One primary action on the first screen: the header's app link steps back to glass. */
+.marketing-topbar .header-actions .button-primary { background: linear-gradient(180deg,#ffffff14,#ffffff06); color: var(--text); box-shadow: inset 0 1px 0 #ffffff1f,inset 0 0 0 1px #ffffff1a; }
+.marketing-topbar .header-actions .button-primary:hover { background: linear-gradient(180deg,#ffffff1f,#ffffff0a); color: var(--text); }
+:root[data-theme='light'] .marketing-topbar .header-actions .button-primary { background: #ffffffb3; color: var(--text); box-shadow: inset 0 0 0 1px #1e37331f; }
+
+/* Tap targets: every standalone link and control is at least 44px tall on touch, 24px on desktop. */
+.footer-links a,.footer-links nav a { display: inline-flex; align-items: center; min-height: 32px; }
+.section-copy .text-link,.launch-story .text-link,.form-panel > .text-link,.form-panel p > .text-link:only-child,.reward-explanation .text-link,.ledger .text-link,.region-head .text-link { display: inline-flex; align-items: center; min-height: 32px; }
+@media (pointer: coarse), (max-width: 820px) {
+  .footer-links a,.footer-links nav a,.section-copy .text-link,.launch-story .text-link,.form-panel > .text-link,.reward-explanation .text-link,.ledger .text-link,.region-head .text-link,.form-panel .text-link { min-height: 44px; }
+  .app-topbar .wordmark,.marketing-topbar .wordmark { min-width: 44px; min-height: 44px; }
+  .mobile-docs-link { min-width: 44px; justify-content: center; }
+  .app-topbar .global-search { width: 44px; }
+  .cf-term .chart-commandbar button { min-height: 40px; }
+}
+
+/* ── Wallet dialog: rows share the text edge, no scrollbars ─────────────────── */
+dialog { overflow-x: hidden; }
+.dialog-content > p + .wallet-option,.dialog-content > .notice + .wallet-option { margin-top: 12px; }
+.wallet-option { box-sizing: border-box; width: calc(100% + 24px); margin: 0 -12px 2px; padding: 0 12px; min-height: 48px; gap: 12px; border-radius: 12px; font-size: 15px; color: var(--text); }
+.wallet-option > span { flex: 1 1 auto; min-width: 0; }
+.wallet-option > svg:last-child { margin-left: 0; color: var(--muted); }
+.wallet-option .wallet-icon { width: 20px; height: 20px; border-radius: 6px; flex: 0 0 auto; }
+.wallet-option + :not(.wallet-option) { margin-top: 16px; }
+.dialog-nav a { box-sizing: border-box; width: calc(100% + 24px); }
+
+/* Terminal sits inside the same edges as the top bar. */
+.page-wrap.cf-term { margin: 12px 12px 0; border: 1px solid var(--line-soft); border-radius: 16px; overflow: clip; width: auto; max-width: none; }
+.cf-term .term-id-meta .address-copy { display: inline-flex; align-items: center; gap: 4px; }
+.cf-term .term-id-meta .address-copy .icon-button { width: 24px; height: 24px; min-width: 24px; min-height: 24px; display: inline-grid; place-items: center; background: transparent; border-color: transparent; box-shadow: none; }
+
+/* Pointer sheen coordinates don't inherit, so moving the mouse restyles one element, not its subtree. */
+@property --mx { syntax: '<length-percentage>'; inherits: false; initial-value: 50%; }
+@property --my { syntax: '<length-percentage>'; inherits: false; initial-value: 0%; }
+.cf-term .panel::after { display: none; }
+/* Dialogs open fast and without blurring the page behind them. */
+dialog[open] { animation-duration: 160ms; }
+dialog::backdrop { backdrop-filter: none; background: color-mix(in srgb,var(--canvas) 82%,transparent); }
+.app-topbar { backdrop-filter: none; -webkit-backdrop-filter: none; background: linear-gradient(180deg,#14262bf2,#0e1d22f2); }
+:root[data-theme='light'] .app-topbar { background: #f7f5eef2; }
+.marketing-topbar { backdrop-filter: none; -webkit-backdrop-filter: none; background: linear-gradient(180deg,#14262be6,#0e1d22e6); }
+:root[data-theme='light'] .marketing-topbar { background: #f7f5eee6; }
+.nebula-field { image-rendering: auto; }
+
+/* A panel inside a panel is content, not a second card: no rim, fill, shadow or extra inset. */
+.panel .panel { background: none !important; border: 0; box-shadow: none; border-radius: 0; margin: 0; }
+.panel .panel::before,.panel .panel::after { display: none; }
+.panel .panel.form-panel,.panel .panel.padded { padding: var(--pi); }
+.panel > .region-head.padded + .panel { padding-top: 0; }
+.panel .panel > h2:first-child { font-size: 17px; margin-bottom: 4px; }
+/* Side-by-side panels end on one line; their content fills the height. */
+.portfolio-lower { align-items: stretch; }
+.portfolio-lower > .panel { display: flex; flex-direction: column; }
+.portfolio-lower > .panel > :last-child { flex: 1 1 auto; }
+.portfolio-lower > .panel > .panel { display: flex; flex-direction: column; justify-content: center; }
+.empty .empty-action { margin: 16px auto 0; display: inline-flex; }
+.empty > div > p { margin: 0; }
+.token-art-slot { display: grid; place-items: center; width: 64px; height: 64px; flex: 0 0 auto; border-radius: 16px; border: 1px dashed color-mix(in srgb,var(--text) 26%,transparent); background: radial-gradient(circle at 30% 25%,#ffffff12,transparent 60%),#ffffff05; color: var(--muted); cursor: pointer; }
+.token-art-slot:hover { color: var(--text); border-color: var(--fog-signal); background: #ffffff0d; }
+.token-art-slot:focus-within,.token-art-slot:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.token-preview img { width: 64px; height: 64px; border-radius: 16px; object-fit: cover; }
+.dialog-content > :last-child { margin-bottom: 0; }
+.dialog-content > .text-link:last-child,.dialog-content > p:last-child { padding-bottom: 1px; }
+/* Scrolling surfaces keep the rim inside, so it never creates 1px of overflow. */
+:is(dialog,.select-menu)::before { inset: 0; }
+/* The nested history repeats its parent's heading; the parent's heading names it. */
+.panel > .region-head.padded + .panel > h2:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.nebula-field { opacity: 0; transition: opacity 600ms var(--ease); }
+.nebula-field.is-ready { opacity: .62; }
+@media (prefers-reduced-motion: reduce) { .nebula-field { transition: none; } }
+.gradient-field.is-still i { animation: none; }
+
+/* Tap targets, final: footer links and the chart timeframe row reach 44px on touch */
+@media (pointer: coarse), (max-width: 820px) {
+  .app-footer a { min-width: 44px; justify-content: center; }
+  .cf-term .chart-commandbar .tabs.seg > button,.cf-term .chart-commandbar > button { min-height: 44px; min-width: 44px; }
+}
+
+/* No layout shift: the loading skeleton takes the same top offset as the page header it stands in for */
+.page-wrap.page-skeleton { padding-top: 0; }
+.page-wrap.page-skeleton > :first-child { margin-top: 32px; }

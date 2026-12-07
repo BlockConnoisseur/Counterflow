@@ -5,7 +5,7 @@ import { Coins, LockKeyhole, RefreshCw, Search, Star } from 'lucide-react';
 import { toast } from 'sonner';
 import { displayPriceImpact, displaySpotPrice, formatAmount, GRADUATION_RESERVE, initialCurve, minimumOutput, parseAmount, progress, swap, type Quote } from '../../../packages/protocol/curve.ts';
 import { type Intent, type Mode, type Receipt } from '../../../packages/protocol/lab.ts';
-import { displayMoney, displayPrice, getCandles, getMarket, listMarkets, modeledCandles, shortId, type Candle, type Market } from './data.ts';
+import { displayCount, displayMoney, displayPrice, getCandles, getMarket, listMarkets, modeledCandles, shortId, type Candle, type Market } from './data.ts';
 import { useApp } from './state.tsx';
 import { Address, BrandMark, Dialog, Empty, Notice, PageHeader, Tag, TokenMark } from './ui.tsx';
 import { Select, Skeleton } from './effects.tsx';
@@ -236,7 +236,7 @@ function ExternalOrSampleTerminal({ id }: { id: string }) {
     ] : [
       { label: 'Liquidity', value: displayMoney(market?.tvl) },
       { label: '24h volume', value: displayMoney(market?.volume?.['24h']) },
-      { label: 'Holders', value: market?.token_x.holders !== undefined ? market.token_x.holders.toLocaleString() : '—' },
+      { label: 'Holders', value: displayCount(market?.token_x.holders) },
       { label: 'Trading', value: 'Read only' },
     ]}
     chart={<>{error && <Notice error>{error} <button className="text-link" type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></Notice>}{loading ? <section className="panel chart-panel"><Skeleton rows={5} /></section> : <PriceChart quote={sample ? "USDC" : market?.token_y?.symbol ?? "quote"} supply={sample ? 1e9 : undefined} intervals={sample ? undefined : ["5m", "15m", "1h", "1d"]} sample={sample} unavailable={sample && !simulationEnabled} data={sample ? model : live} range={range} onRange={setRange} empty={sample && !simulationEnabled ? <Empty title="CFLOW isn’t trading yet">Native markets open after the contracts are audited and deployed. Turn on Simulation to try the terminal with sample data.<button type="button" className="button button-secondary" onClick={() => setSimulationEnabled(true)}>Turn on Simulation</button></Empty> : undefined} />}</>}
