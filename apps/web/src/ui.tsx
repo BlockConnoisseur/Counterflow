@@ -142,7 +142,7 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
       {query.trim() && <button type="button" className="button button-secondary" onClick={() => { navigate('/discover?q=' + encodeURIComponent(query.trim())); setPanel(null); }}>Search market data</button>}
     </Dialog>}
     {panel === 'wallet' && <Dialog title={wallet ? 'Wallet connection' : 'Connect a wallet'} onClose={() => setPanel(null)}>
-      <p className="muted">Connect for public balances and compatible local claims. Native operations require a verified local deployment and a separate wallet approval. Mainnet execution is disabled.</p>
+      <p className="muted">Connect for balances, protected transfers and claims. Each operation needs a verified deployment and your wallet's approval. Mainnet execution is disabled.</p>
       {wallet ? <div className="wallet-row"><div><b>{wallet.name}</b><div><Address value={wallet.address} label="wallet address" /></div></div><button className="button button-secondary" type="button" disabled={walletBusy} onClick={async () => { setWalletBusy(true); try { await disconnectWallet(); } finally { setWalletBusy(false); } }}>{walletBusy ? 'Disconnecting…' : 'Disconnect'}</button></div> :
         <>
           {wallets.length ? wallets.map(entry => <button className="wallet-option" key={entry.name} type="button" disabled={walletBusy} onClick={async () => {
@@ -158,7 +158,7 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
         }} /></div>}
         <dl className="quote-details"><div><dt>Claim signing</dt><dd>{wallet.nativeLocalReady ? 'Supported' : 'Unavailable'}</dd></div><div><dt>Protected v1 signing</dt><dd>{wallet.protectedNativeReady ? 'Supported' : 'Unavailable'}</dd></div><div><dt>Transaction versions</dt><dd>{wallet.supportedTransactionVersions.map(version => version === 'legacy' ? 'Legacy' : 'v' + version).join(', ') || 'None'}</dd></div></dl>
         {!wallet.nativeLocalReady && <Notice>Claims need a wallet account that supports transaction signing on this deployment's cluster and reports account changes. Connection alone does not enable claims.</Notice>}
-        <p className="small muted">Wallet network capabilities do not identify an active network. Each native operation checks the configured local validator before signing.</p>
+        <p className="small muted">Wallet network capabilities do not identify an active network. Each operation checks the configured network before signing.</p>
       </>}
       {walletError && <Notice error>{walletError}</Notice>}
       {simulationEnabled ? <button type="button" className="button button-primary" disabled={walletBusy} onClick={async () => {

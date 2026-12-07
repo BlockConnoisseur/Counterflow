@@ -193,7 +193,7 @@ export function StateProvider({ children }: { children: ReactNode }) {
   async function connectWallet(entry: WalletEntry) {
     try {
       await walletController.connect(entry);
-      toast.success('Wallet connected', { description: 'Native signing requires a compatible wallet and explicitly configured local deployment.' });
+      toast.success('Wallet connected', { description: 'Protected operations need a wallet that signs version 1 transactions on the configured network.' });
     } catch (error) {
       toast.error('Wallet connection failed', { description: error instanceof Error ? error.message : 'Unlock your wallet and approve the connection, then retry.' });
       throw error;
@@ -211,9 +211,15 @@ export function StateProvider({ children }: { children: ReactNode }) {
 
   async function sendNativeInstructions(instructions: readonly Instruction[], configuration: NativeLocalConfiguration, label?: string, signal?: AbortSignal) {
     try {
-      const receipt = await nativeClient.sendNativeInstructions(instructions, configuration, label, signal);
-      if (receipt.status === 'confirmed' || receipt.status === 'finalized') toast.success('Local transaction ' + receipt.status, { description: 'Observed on the configured local validator. Check the receipt and resulting account state.' });
-      else if (receipt.status === 'simulation-failed' || receipt.status === 'failed') toast.error('Local transaction failed', { description: receipt.error });
+      let receipt = await nativeClient.sendNativeInstructions(instructions, configuration, label, signal);
+      // A public cluster needs a few slots to confirm. Keep checking the same signature (the client
+      // only ever resends the identical signed bytes) until it settles, for at most about 90 seconds.
+      for (let poll = 0; poll < 60 && ['submitted', 'submission-unknown', 'processed'].includes(receipt.status) && !signal?.aborted; poll++) {
+        await new Promise(resolve => setTimeout(resolve, 1_500));
+        receipt = await nativeClient.reconcile(receipt.signature, signal);
+      }
+      if (receipt.status === 'confirmed' || receipt.status === 'finalized') toast.success('Transaction ' + receipt.status, { description: 'Observed on the configured network. Check the receipt and resulting account state.' });
+      else if (receipt.status === 'simulation-failed' || receipt.status === 'failed') toast.error('Transaction failed', { description: receipt.error });
       else toast.info('Transaction outcome pending', { description: 'Keep the signature and check its status before trying again.' });
       return receipt;
     } catch (error) {

@@ -170,7 +170,9 @@ function applyBalances(state, pre, post, context, newMarkets) {
 
 export async function applyBlock(state, slot, block, config) {
   integer(slot); integer(block.parentSlot); address(block.blockhash); address(block.previousBlockhash);
-  if (slot <= state.lastSlot || block.parentSlot !== state.lastSlot || block.previousBlockhash !== state.lastHash) throw new Error('Finalized fork, omitted parent, or out-of-order block.');
+  // Sparse ingestion skips blocks without Counterflow transactions; an adjacent parent must still chain exactly.
+  const gapAllowed = config?.ingestion?.mode === 'sparse' && block.parentSlot > state.lastSlot && block.parentSlot < slot;
+  if (slot <= state.lastSlot || (!gapAllowed && (block.parentSlot !== state.lastSlot || block.previousBlockhash !== state.lastHash))) throw new Error('Finalized fork, omitted parent, or out-of-order block.');
   if (!Array.isArray(block.transactions) || (block.blockTime !== null && (!Number.isSafeInteger(block.blockTime) || block.blockTime < 0))) throw new Error('Missing full finalized block data.');
   for (let transactionIndex = 0; transactionIndex < block.transactions.length; transactionIndex++) {
     const transaction = block.transactions[transactionIndex], meta = transaction.meta;

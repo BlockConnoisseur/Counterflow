@@ -182,7 +182,7 @@ export function Launch() {
           <div><dt>Security</dt><dd>{draft.template === 'protected' ? 'Security-enabled' : 'Standard'}</dd></div>
           <div><dt>Deployment and rent</dt><dd>Requires network estimate</dd></div>
         </dl>
-        <Notice>Save this identity or create it through the native local deployment below. Creator and holder claims require finalized trading fees.</Notice>
+        <Notice>Save this identity or create it through the native deployment below. Creator and holder claims require finalized trading fees.</Notice>
       </aside>
     </div>
     <NativeLaunch name={draft.name} symbol={draft.symbol} />

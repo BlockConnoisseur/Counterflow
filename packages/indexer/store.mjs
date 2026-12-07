@@ -80,10 +80,10 @@ export function createIngester(store, rpc) {
         }
         tip = await rpc.tip();
         if (tip < store.state.lastSlot) throw new Error('RPC finalized tip is behind the durable checkpoint.');
-        const end = Math.min(tip, store.state.lastSlot + 128);
+        const end = Math.min(tip, store.state.lastSlot + (rpc.window ?? 128));
         if (end > store.state.lastSlot) {
-          const slots = await rpc.slots(store.state.lastSlot + 1, end);
           await rpc.prepare?.(store.state.lastSlot + 1, end, watched);
+          const slots = await rpc.slots(store.state.lastSlot + 1, end);
           const blocks = [];
           for (const slot of slots) blocks.push({ slot, block: await rpc.block(slot) });
           // Trailing omitted slots stay uncommitted until a child proves the skipped-slot chain.

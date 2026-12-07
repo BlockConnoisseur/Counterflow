@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import type { Address } from '@solana/kit';
 import type { CurveState } from '../../../packages/protocol/curve.ts';
 import { VAULT_PROGRAM_ID } from '../../../packages/solana/program-identities.ts';
-export interface NativeEnvelope<T> { schemaVersion: 1; cluster: 'localnet'; commitment: 'finalized'; observedSlot: string | null; indexedAt: string | null; freshness: 'disabled' | 'current' | 'stale' | 'blocked'; complete: boolean; source: { genesis: string | null; program: string; coverageStartSlot: string | null; reason: string | null }; data: T; nextCursor?: string | null }
+import { chainForGenesis } from '../../../packages/solana/native-transaction.ts';
+export interface NativeEnvelope<T> { schemaVersion: 1; cluster: 'localnet' | 'devnet' | 'testnet' | 'mainnet'; commitment: 'finalized'; observedSlot: string | null; indexedAt: string | null; freshness: 'disabled' | 'current' | 'stale' | 'blocked'; complete: boolean; source: { genesis: string | null; program: string; coverageStartSlot: string | null; reason: string | null }; data: T; nextCursor?: string | null }
 export interface IndexedMarket { supply: string; market: Address; creator: Address; baseMint: Address; quoteMint: Address; symbol: string | null; quoteSymbol: string | null; name?: string; phase: 'curve' | 'ready' | 'amm'; progress: number; creationSlot: string; creationSignature: string; tradeCount: number; volumeQuote: string; state: { [K in keyof CurveState]: CurveState[K] extends bigint ? string : CurveState[K] }; creatorClaimable: { quote: string; base: string };
   /** True only when the creator signed an ML-DSA attestation; an Ed25519-only launch is not verified. */
   creatorVerified?: boolean }
@@ -19,9 +20,10 @@ export async function nativeData<T>(path: string, signal: AbortSignal): Promise<
   if (body.length > 4_000_000) throw new Error('Native response is too large. Request a smaller page.');
   let value;
   try { value = JSON.parse(body); } catch { throw new Error('The native data service returned an unreadable response. Retry after checking its status.'); }
-  if (value?.schemaVersion !== 1 || value.cluster !== 'localnet' || value.commitment !== 'finalized' || value.source?.program !== VAULT_PROGRAM_ID || !['disabled', 'current', 'stale', 'blocked'].includes(value.freshness) || typeof value.complete !== 'boolean') throw new Error('Native source identity is invalid. Refresh after checking indexer configuration.');
+  if (value?.schemaVersion !== 1 || !['localnet', 'devnet', 'testnet', 'mainnet'].includes(value.cluster) || (value.source?.genesis && value.cluster !== clusterOf(value.source.genesis)) || value.commitment !== 'finalized' || value.source?.program !== VAULT_PROGRAM_ID || !['disabled', 'current', 'stale', 'blocked'].includes(value.freshness) || typeof value.complete !== 'boolean') throw new Error('Native source identity is invalid. Refresh after checking indexer configuration.');
   return value;
 }
+const clusterOf = (genesis: string) => chainForGenesis(genesis).slice('solana:'.length);
 export function useNativeData<T>(path: string) {
   const [data, setData] = useState<NativeEnvelope<T>>(), [error, setError] = useState(''), [loading, setLoading] = useState(true), [revision, setRevision] = useState(0);
   useEffect(() => {

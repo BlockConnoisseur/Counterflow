@@ -14,7 +14,8 @@ let store, ingester, timer, server;
 if (config.enabled) {
   store = await openIndexerStore(resolve(option('--data', '.counterflow-indexer')), config);
   ingester = createIngester(store, createFinalizedRpc(config));
-  try { await ingester.tick(); } catch (error) { console.error(`Native ingestion paused: ${error.message}`); }
+  // Epoch preparation needs a caught-up archive first; the API serves status while it catches up.
+  if (args.includes('--build-epoch')) try { await ingester.tick(); } catch (error) { console.error(`Native ingestion paused: ${error.message}`); }
 }
 if (args.includes('--build-epoch')) {
   try {
@@ -34,6 +35,7 @@ if (args.includes('--build-epoch')) {
   server = createNativeApi({ store, ingester, rateLimit: createRateLimiter({ limit: Number(option('--rate-limit', '120')) }), ...(clientKey ? { clientKey } : {}) });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, resolve); });
   console.log(`Native read API http://${host}:${port}/api/native/v1/status (${config.enabled ? 'finalized ingestion' : 'disabled until configured'}).`);
+  if (ingester) void ingester.tick().catch(error => console.error(`Native ingestion paused: ${error.message}`));
   if (ingester) timer = setInterval(() => { void ingester.tick().catch(error => console.error(`Native ingestion paused: ${error.message}`)); }, 5_000);
   let closing = false;
   const close = async () => {

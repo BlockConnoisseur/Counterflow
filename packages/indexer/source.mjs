@@ -31,9 +31,15 @@ export function createFinalizedRpc(configuration, fetcher = fetch) {
   let id = 0;
   const call = async (method, params = []) => {
     const requestId = ++id;
-    const response = await fetcher(config.deployment.endpoint, { method: 'POST', redirect: 'error', credentials: 'omit',
-      signal: AbortSignal.timeout(15_000), headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params }) });
+    let response;
+    // Public endpoints rate-limit reads (HTTP 429): back off and retry. The indexer never submits.
+    for (let attempt = 0; ; attempt++) {
+      response = await fetcher(config.deployment.endpoint, { method: 'POST', redirect: 'error', credentials: 'omit',
+        signal: AbortSignal.timeout(15_000), headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params }) });
+      if (response.status !== 429 || attempt >= 6) break;
+      await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt));
+    }
     if (!response.ok) throw new Error(`Native RPC HTTP ${response.status}.`);
     const body = await response.text();
     if (body.length > 64_000_000) throw new Error('Native RPC response exceeds the local ingestion limit.');
@@ -49,7 +55,11 @@ export function createFinalizedRpc(configuration, fetcher = fetch) {
   const maxVersion = config.deployment.transactionVersions?.includes(1) ? 1 : 0;
   // 'full' fetches complete blocks (localnet/archive). 'filtered' fetches only block headers plus
   // address-indexed transactions; it trusts the RPC's address index for completeness (documented).
-  const filtered = config.ingestion?.mode === 'filtered';
+  // 'sparse' (public clusters with rate-limited block reads) is 'filtered' that commits only the blocks holding
+  // address-indexed transactions plus the latest produced block of each window. Coverage of the gaps rests on
+  // the RPC's address index, as in 'filtered'; each committed block still carries its own finalized header.
+  const sparse = config.ingestion?.mode === 'sparse';
+  const filtered = config.ingestion?.mode === 'filtered' || sparse;
   let prepared = null;
   async function signaturesInRange(target, start, end) {
     const found = [];
@@ -92,7 +102,16 @@ export function createFinalizedRpc(configuration, fetcher = fetch) {
       }
     },
     async tip() { return integer(await call('getSlot', [{ commitment: 'finalized' }])); },
+    window: sparse ? 2_000 : 128,
     async slots(start, end) {
+      if (sparse) {
+        if (!prepared || prepared.start !== start || prepared.end !== end) throw new Error('Sparse ingestion prepares a range before listing its slots.');
+        const produced = await call('getBlocks', [integer(Math.max(start, end - 150)), integer(end), { commitment: 'finalized' }]);
+        if (!Array.isArray(produced) || produced.some(slot => integer(slot) < start || slot > end)) throw new Error('RPC block range is malformed.');
+        const chosen = new Set([...prepared.bySlot.keys()].filter(slot => slot >= start && slot <= end));
+        if (produced.length) chosen.add(produced.at(-1));
+        return [...chosen].sort((a, b) => a - b);
+      }
       const result = await call('getBlocks', [integer(start), integer(end), { commitment: 'finalized' }]);
       if (!Array.isArray(result) || result.some((slot, i) => integer(slot) < start || slot > end || (i && slot <= result[i - 1]))) throw new Error('RPC block range is malformed.');
       return result;

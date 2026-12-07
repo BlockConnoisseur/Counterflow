@@ -7,7 +7,9 @@ import { nativeData, type IndexedMarket } from './native-data.ts';
 
 export interface RewardMarketConfig { baseMint: Address; quoteMint: Address; symbol: string; quoteSymbol: string;
   epochs: { endSlot: string; proofPath: string }[] }
-export interface RewardConfiguration { version: 1; enabled: boolean; deployment?: NativeLocalConfiguration; markets: RewardMarketConfig[] }
+export interface RewardConfiguration { version: 1; enabled: boolean; deployment?: NativeLocalConfiguration; markets: RewardMarketConfig[];
+  /** Set when the archive was stale or unreachable and only the configured markets are listed (no reward history). */
+  archiveUnavailable?: boolean }
 export interface HolderDistribution { endSlot: bigint; startSlot: bigint; quote: bigint; base: bigint; claimed: boolean;
   proof: Uint8Array[]; proofAvailable: boolean; sourceHash: string; publishedQuote: bigint; publishedBase: bigint }
 export interface RewardMarket { config: RewardMarketConfig; accounts: NativeMarketAccounts;
@@ -44,7 +46,12 @@ async function json(path: string, signal: AbortSignal) {
   if (text.length > 2_000_000) throw new Error('Reward data exceeds the supported size.');
   try { return JSON.parse(text); } catch { throw new Error('Reward data is not valid. Verify the local distribution configuration.'); }
 }
-export async function loadRewardConfiguration(signal: AbortSignal): Promise<RewardConfiguration> {
+/**
+ * Loads the deployment and its markets. Claims need the complete, current archive (`requireArchive`).
+ * Transfers and trades read balances from the chain itself, so they may continue on the configured
+ * markets while the archive catches up; the result then says so in `archiveUnavailable`.
+ */
+export async function loadRewardConfiguration(signal: AbortSignal, { requireArchive = true }: { requireArchive?: boolean } = {}): Promise<RewardConfiguration> {
   const value = await json('/native-deployment.json', signal);
   if (value?.version !== 1 || typeof value.enabled !== 'boolean' || !Array.isArray(value.markets) || value.markets.length > 40) throw new Error('Invalid native reward deployment configuration.');
   if (!value.enabled) return { version: 1, enabled: false, markets: [] };
@@ -64,21 +71,30 @@ export async function loadRewardConfiguration(signal: AbortSignal): Promise<Rewa
     }
     return { ...market, baseMint, quoteMint };
   });
+  let archiveUnavailable = false;
   if (value.indexer?.enabled) {
-    const indexed = await nativeData<IndexedMarket[]>('/markets?limit=200', signal);
-    if (!indexed.complete || indexed.freshness !== 'current' || indexed.source.genesis !== value.deployment.genesis || !Array.isArray(indexed.data)) throw new Error('Native archive is not current or does not match this deployment. Wait for indexing before loading rewards.');
-    if (indexed.nextCursor != null) throw new Error('Native archive exceeds the supported workspace size. Configure a smaller market set before continuing.');
-    for (const item of indexed.data) {
-      const baseMint = address(item.baseMint), quoteMint = address(item.quoteMint);
-      const periods = await nativeData<Array<{ end: string }>>('/markets/' + address(item.market) + '/epochs?limit=100', signal);
-      if (!periods.complete || periods.source.genesis !== value.deployment.genesis || !Array.isArray(periods.data) || periods.nextCursor != null) throw new Error('The complete finalized rewards history is required before claiming.');
-      const epochs = periods.data.map(period => { raw(period.end); return { endSlot: period.end, proofPath: '/api/native/v1/markets/' + item.market + '/epochs/' + period.end + '/proof' }; });
-      const existing = markets.find(market => market.baseMint === baseMint && market.quoteMint === quoteMint);
-      if (existing) existing.epochs = epochs;
-      else markets.push({ baseMint, quoteMint, symbol: item.symbol || baseMint.slice(0, 4), quoteSymbol: item.quoteSymbol || 'quote tokens', epochs });
+    const merge = async () => {
+      const indexed = await nativeData<IndexedMarket[]>('/markets?limit=200', signal);
+      if (!indexed.complete || indexed.freshness !== 'current' || indexed.source.genesis !== value.deployment.genesis || !Array.isArray(indexed.data)) throw new Error('Native archive is not current or does not match this deployment. Wait for indexing before loading rewards.');
+      if (indexed.nextCursor != null) throw new Error('Native archive exceeds the supported workspace size. Configure a smaller market set before continuing.');
+      for (const item of indexed.data) {
+        const baseMint = address(item.baseMint), quoteMint = address(item.quoteMint);
+        const periods = await nativeData<Array<{ end: string }>>('/markets/' + address(item.market) + '/epochs?limit=100', signal);
+        if (!periods.complete || periods.source.genesis !== value.deployment.genesis || !Array.isArray(periods.data) || periods.nextCursor != null) throw new Error('The complete finalized rewards history is required before claiming.');
+        const epochs = periods.data.map(period => { raw(period.end); return { endSlot: period.end, proofPath: '/api/native/v1/markets/' + item.market + '/epochs/' + period.end + '/proof' }; });
+        const existing = markets.find(market => market.baseMint === baseMint && market.quoteMint === quoteMint);
+        if (existing) existing.epochs = epochs;
+        else markets.push({ baseMint, quoteMint, symbol: item.symbol || baseMint.slice(0, 4), quoteSymbol: item.quoteSymbol || 'quote tokens', epochs });
+      }
+    };
+    const configured = markets.map(market => ({ ...market, epochs: [...market.epochs] }));
+    try { await merge(); }
+    catch (issue) {
+      if (requireArchive || signal.aborted) throw issue;
+      markets.splice(0, markets.length, ...configured); archiveUnavailable = true;
     }
   }
-  return { version: 1, enabled: true, deployment: value.deployment, markets };
+  return { version: 1, enabled: true, deployment: value.deployment, markets, ...(archiveUnavailable ? { archiveUnavailable } : {}) };
 }
 export async function loadRewardMarkets(configuration: RewardConfiguration, owner: Address, signal: AbortSignal): Promise<RewardMarket[]> {
   if (!configuration.enabled || !configuration.deployment) return [];

@@ -94,11 +94,11 @@ function EmbeddedWallet({ request }: { request: number }) {
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void act(() => turnkey.logout())}>Sign out of Turnkey</button>
       </>}
       {error && <Notice error>{error}</Notice>}
-      <p className="small muted">Turnkey signs only after your review. Counterflow submits to the verified local validator and checks the resulting receipt.</p>
+      <p className="small muted">Turnkey signs only after your review. Counterflow submits to the verified network and checks the resulting receipt.</p>
     </Dialog>}
     {approval && <Dialog title="Approve local signature" onClose={cancelApproval}>
       <p>Confirm the operation you just reviewed. Turnkey will sign these exact transaction bytes.</p>
-      <dl className="quote-details"><div><dt>Network</dt><dd>Verified local validator</dd></div><div><dt>Wallet</dt><dd><Address value={approval.owner} /></dd></div><div><dt>Envelope</dt><dd>v{approval.version} · {approval.bytes} bytes</dd></div></dl>
+      <dl className="quote-details"><div><dt>Network</dt><dd>Verified network</dd></div><div><dt>Wallet</dt><dd><Address value={approval.owner} /></dd></div><div><dt>Envelope</dt><dd>v{approval.version} · {approval.bytes} bytes</dd></div></dl>
       <details><summary>Transaction details</summary><p className="small">Program addresses</p>{approval.programs.map(program => <div key={program}><Address value={program} /></div>)}<p className="small">SHA-256</p><Address value={approval.digest} label="transaction digest" /></details>
       <div className="button-row"><button type="button" className="button button-secondary" onClick={cancelApproval}>Cancel</button><button type="button" className="button button-primary" onClick={() => { const value = pending.current; pending.current = undefined; setApproval(undefined); value?.resolve(); }}>Approve signature</button></div>
     </Dialog>}

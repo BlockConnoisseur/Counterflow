@@ -220,3 +220,19 @@ test('creator attestations and governance events are decoded strictly', async ()
   assert.equal(executed.action, 'finalize');
   assert.throws(() => wrap(encodedEvent('CF_UPGRADE_PROPOSED', Buffer.of(2), HOOK_PROGRAM, creator, hash, due)), /Malformed/);
 });
+
+test('sparse ingestion skips blocks without Counterflow activity but still refuses forks and reordering', async t => {
+  const f = await fixture(), root = await mkdtemp(join(tmpdir(), 'counterflow-indexer-sparse-'));
+  const config = { ...f.config, ingestion: { ...f.config.ingestion, mode: 'sparse' } };
+  let store = await openIndexerStore(root, config);
+  t.after(async () => { await store.close(); await rm(root, { recursive: true, force: true }); });
+  await store.commit([f.blocks[0]]);
+  // The block in between holds nothing for Counterflow, so a sparse source never fetches it.
+  await store.commit([f.blocks[2]]);
+  assert.equal(store.state.lastSlot, f.blocks[2].slot); assert.ok(!store.blocked);
+  // Replaying from disk applies the same rule.
+  await store.close(); store = await openIndexerStore(root, config);
+  assert.equal(store.state.lastSlot, f.blocks[2].slot);
+  // A block that does not move forward, or claims an older parent, is still a conflict.
+  await assert.rejects(store.commit([f.blocks[1]]), /fork|out-of-order|omitted parent|Conflicting/);
+});

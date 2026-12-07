@@ -29,15 +29,21 @@ export function createRateLimiter({ limit = 120, windowMs = 60_000, now = () => 
     return ++entry.count <= limit;
   };
 }
+const CURRENT_LAG_SLOTS = 64;
+const CLUSTERS = { '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d': 'mainnet', EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG: 'devnet', '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY': 'testnet' };
+const clusterFor = genesis => CLUSTERS[genesis] ?? 'localnet';
 export function createNativeApi({ store = null, ingester = null, rateLimit = null, clientKey = request => request.socket.remoteAddress ?? 'unknown' } = {}) {
   const health = () => {
     const status = ingester?.status;
-    const fresh = !!status?.lastVerifiedAt && Date.now() - Date.parse(status.lastVerifiedAt) < 30_000 && !status.error && status.tip === store?.state.lastSlot;
-    return { schemaVersion: 1, cluster: 'localnet', commitment: 'finalized', observedSlot: store ? String(store.state.lastSlot) : null,
+    // A live public cluster keeps producing slots while a batch commits: "current" allows a lag of at most
+    // CURRENT_LAG_SLOTS (about 25 seconds on devnet) behind a recently verified finalized tip.
+    const fresh = !!status?.lastVerifiedAt && Date.now() - Date.parse(status.lastVerifiedAt) < 30_000 && !status.error && status.tip !== null && store !== null &&
+      status.tip >= store.state.lastSlot && status.tip - store.state.lastSlot <= CURRENT_LAG_SLOTS;
+    return { schemaVersion: 1, cluster: clusterFor(store?.config.deployment.genesis), commitment: 'finalized', observedSlot: store ? String(store.state.lastSlot) : null,
       indexedAt: store?.updatedAt ?? null, freshness: !store ? 'disabled' : store.blocked ? 'blocked' : fresh ? 'current' : 'stale',
       complete: !!store && !store.blocked && fresh,
       source: { genesis: store?.config.deployment.genesis ?? null, program: VAULT_PROGRAM, coverageStartSlot: store ? String(store.config.anchor.slot + 1) : null,
-        reason: store?.blocked?.reason ?? status?.error ?? (!store ? 'Native indexing is disabled until an explicit pinned local deployment and archive anchor are configured.' : !fresh ? 'Finalized source is not fully caught up or recently verified.' : null) } };
+        reason: store?.blocked?.reason ?? status?.error ?? (!store ? 'Native indexing is disabled until an explicit pinned deployment and archive anchor are configured.' : !fresh ? 'Finalized source is not fully caught up or recently verified.' : null) } };
   };
   const handler = async (request, response) => {
     response.setHeader('content-type', 'application/json; charset=utf-8'); response.setHeader('cache-control', 'no-store');

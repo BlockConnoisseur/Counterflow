@@ -128,7 +128,7 @@ export function launchAccountSizes(attempt: LaunchAttempt, built: BuiltLaunch) {
 }
 export async function quoteLaunchCost(attempt: LaunchAttempt, built: BuiltLaunch, rpc: Rpc, walletVersions: readonly SolanaTransactionVersion[], signal?: AbortSignal): Promise<LaunchCost> {
   const quoteAccount = await rpc.account(built.accounts.quoteMint, undefined, signal);
-  if (!quoteAccount || quoteAccount.programAddress !== TOKEN_PROGRAM || quoteAccount.data.length !== 82) throw new Error('The quote mint must be an existing plain SPL token on this local validator.');
+  if (!quoteAccount || quoteAccount.programAddress !== TOKEN_PROGRAM || quoteAccount.data.length !== 82) throw new Error('The quote mint must be an existing plain SPL token on this network.');
   const quote = getMintDecoder().decode(quoteAccount.data);
   if (!quote.isInitialized || quote.decimals !== 6 || quote.freezeAuthority.__option !== 'None') throw new Error('The quote mint must use six decimals and have no freeze authority.');
   const lifetime = await rpc.lifetime(signal), configured = attempt.configuration.transactionVersions ?? ['legacy', 0];
@@ -143,7 +143,7 @@ export async function quoteLaunchCost(attempt: LaunchAttempt, built: BuiltLaunch
     Promise.all(launchAccountSizes(attempt, built).map(async expected => {
       const [minimum, existing] = await Promise.all([rpc.rentExemption(expected.bytes, signal), rpc.account(expected.address, quoteAccount.slot, signal)]);
       let topUp: bigint;
-      if (minimum < 0n) throw new Error('Local RPC returned an invalid rent estimate.');
+      if (minimum < 0n) throw new Error('The RPC returned an invalid rent estimate.');
       if (!existing || (existing.programAddress === SYSTEM_PROGRAM && existing.data.length === 0 && !existing.executable)) topUp = minimum > (existing?.lamports ?? 0n) ? minimum - (existing?.lamports ?? 0n) : 0n;
       else if (expected.mint && existing.programAddress === expected.program) {
         const token = getTokenDecoder().decode(existing.data);
@@ -222,7 +222,7 @@ export async function submitLaunchPlan(plan: LaunchPlan, walletVersions: readonl
   if (recovering) await requireAbsentRecoveryIdentity(plan.attempt, plan, rpc, signal);
   const fresh = await quoteLaunchCost(plan.attempt, plan, rpc, walletVersions, signal);
   if (fresh.total > plan.cost.total || fresh.version !== plan.cost.version) throw new Error('The estimated launch cost or transaction envelope changed. Refresh and review it again.');
-  if (fresh.balance < fresh.total) throw new Error('Local SOL balance is below the quoted network fee and account rent. Fund the local wallet, then review again.');
+  if (fresh.balance < fresh.total) throw new Error('Your SOL balance is below the quoted network fee and account rent. Add SOL to this wallet, then review again.');
   if (recovering) await interruptedAttempt(plan, storage, recovery!.getReceipts);
   checkSignal(signal);
   const submitting = { ...plan.attempt, submitted: true };

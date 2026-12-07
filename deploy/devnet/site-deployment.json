@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "enabled": true,
+  "deployment": {
+    "endpoint": "https://api.devnet.solana.com/",
+    "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+    "programs": [
+      {
+        "address": "9PrJMajbAuiGUroFEKLp1v7XFWkyt1dTHTqDznSArcgY",
+        "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
+        "dataSha256": "736a549ed1c9c893b85afb5ffe5d57e26675832c59ff2ebb1b67a0ae2737f83e",
+        "programData": {
+          "address": "5P6HsHMzy1sLWaehWGrAW56S58p5ZAcKBsgSLxrddAH5",
+          "dataSha256": "1da686160c9c98b84b349d439eff9c26f511ab5dc5b953af562752dd73ce95f4"
+        }
+      },
+      {
+        "address": "F3uyD8NsH8XQeHb6pgWZBMKHWLDjU761juWQuSZ7tQju",
+        "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
+        "dataSha256": "33229c9a06740d6b6dea111dcd261bb8caade70be7cc4f87553bbb3e1fc408a9",
+        "programData": {
+          "address": "Ai2EwgtAogbuo8fKPzbFx7zCgxhYLfswiWiBdu1S4LWi",
+          "dataSha256": "8285baf7c540be83a3580f5492787349e8cff2d2536beabbf08f6ae4290885a4"
+        }
+      }
+    ],
+    "transactionVersions": [
+      "legacy",
+      0,
+      1
+    ],
+    "v1RuntimeEvidence": "Devnet, 7 Dec 2026: connected native flow (35 stages, v1 envelopes up to 3,152 bytes) and governed upgrade passed against these pinned programs.",
+    "rewardPublisher": "CoTZekH6WZa1kGL1Jo3ahY5AkgAFu1pAXEPfC7b6aLLf",
+    "protocolTreasury": "4B7wvVCA26vx7EJ3QxBiMQ4wfuqz5aVLVVgF2MEA3Kdv"
+  },
+  "indexer": {
+    "enabled": true,
+    "anchor": {
+      "slot": 530545801,
+      "blockhash": "BttzSeFcD2GkUyKqS5SRCtdMi8HqD8ayE466LaB6yQcX"
+    }
+  },
+  "ingestion": {
+    "mode": "sparse"
+  },
+  "markets": [
+    {
+      "baseMint": "HChGsWEYMYmjpE8FdrYZpTwgW4QtM4UdPk8YMGteNrSg",
+      "quoteMint": "3MvZYkp3FWj16Z6Xt8VbQqm2RWaSQbp28itBYXLP8K2H",
+      "symbol": "CFDEV",
+      "quoteSymbol": "tUSDC",
+      "epochs": []
+    }
+  ]
+}
