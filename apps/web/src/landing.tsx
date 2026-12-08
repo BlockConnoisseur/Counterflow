@@ -1,25 +1,43 @@
-import { useEffect, useState } from 'react';
-import { ArrowUpRight, ChevronLeft, ChevronRight, Coins, Fingerprint, LockKeyhole, Pause, Play, RefreshCw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Coins, Fingerprint, LockKeyhole, Pause, Play, RefreshCw } from 'lucide-react';
 import { AsciiLock, Reveal, Skeleton, Starfield } from './effects.tsx';
 import SpotlightCard from './components/SpotlightCard.tsx';
 import { BrandMark } from './ui.tsx';
 import { indexedAmount, useNativeData, type IndexedMarket } from './native-data.ts';
 import logo from '../../../assets/brand/Counterflow_Brand_Kit/brand/logo-selected.webp';
 
+/** One example trade, carried two ways: the wallet signature forward, the post-quantum proof back.
+ *  The program settles only when both carry the same terms. */
+const intentTerms = [['Buy', '2,000 CF'], ['Pay at most', '12.40 USDC'], ['Deliver to', 'Your vault'], ['Valid for', '90 seconds']] as const;
 function SecuritySequence() {
   const [step, setStep] = useState(0);
   const [running, setRunning] = useState(false);
+  const root = useRef<HTMLDivElement>(null), started = useRef(false);
+  useEffect(() => {
+    const node = root.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !started.current) { started.current = true; setRunning(true); } }, { threshold: .55 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     if (!running) return;
     if (step === 3) { setRunning(false); return; }
-    const timeout = setTimeout(() => setStep(value => value + 1), matchMedia('(prefers-reduced-motion: reduce)').matches ? 40 : 950);
+    const timeout = setTimeout(() => setStep(value => value + 1), matchMedia('(prefers-reduced-motion: reduce)').matches ? 40 : 1300);
     return () => clearTimeout(timeout);
   }, [step, running]);
-  const stages = ['Define the intent', 'Wallet authorization', 'Independent proof', 'Enforce the same terms'];
+  const stages = ['Write the terms', 'Wallet signs', 'Key signs back', 'Program compares'];
   return <SpotlightCard className="security-visual" spotlightColor="var(--pale-mineral)" intensity={.08} proximity={0} borderGlow={.3}>
-    <AsciiLock closed={step === 3} animate={step === 3} />
+    <div className="counter-seq" data-step={step} ref={root}>
+      <dl className="counter-terms" aria-label="Example trade terms">{intentTerms.map(([term, value]) => <div key={term}><dt>{term}</dt><dd>{value}</dd><span className="counter-tick" aria-hidden="true"><Check size={13} strokeWidth={3} /></span></div>)}</dl>
+      <div className="counter-lanes" aria-hidden="true">
+        <div className="counter-lane forward"><span className="lane-label">Wallet · Ed25519</span><span className="lane-line" /><span className="lane-packet">64-byte signature</span></div>
+        <div className="counter-lane backward"><span className="lane-label">Your key · ML-DSA-44</span><span className="lane-line" /><span className="lane-packet">2,420-byte proof</span></div>
+      </div>
+      <p className="counter-verdict" aria-live="polite">{step === 3 ? 'Same terms in both. Trade settles.' : step === 2 ? 'Your post-quantum key signs the same terms.' : step === 1 ? 'Your wallet signs the transaction.' : 'The trade, written out.'}</p>
+    </div>
     <div className="sequence-track" aria-label="Authorization stages">{stages.map((stage, index) => <button key={stage} type="button" aria-pressed={step === index} className={step >= index ? 'reached' : ''} onClick={() => { setRunning(false); setStep(index); }}><span>{index + 1}</span><small>{stage}</small></button>)}</div>
-    <div className="sequence-bottom"><span aria-live="polite">{stages[step]}</span><button type="button" className="icon-button" aria-label="Replay authorization illustration" disabled={running} onClick={() => { setStep(0); setRunning(true); }}><RefreshCw size={17} /></button></div>
+    <div className="sequence-bottom"><button type="button" className="icon-button" aria-label="Replay authorization illustration" disabled={running} onClick={() => { setStep(0); setRunning(true); }}><RefreshCw size={17} /></button></div>
   </SpotlightCard>;
 }
 

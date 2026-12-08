@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { address } from '@solana/kit';
-import { ArrowDownToLine, RefreshCw, ShieldCheck } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { claimCreatorRewards, claimHolderRewards } from '../../../packages/solana/native-rewards.ts';
 import { useApp } from './state.tsx';
 import { Address, Dialog, Empty, Notice, PageHeader, Tag } from './ui.tsx';
 import { Skeleton } from './effects.tsx';
+import { TokenMark } from './vault-move.tsx';
 import { loadRewardConfiguration, loadRewardMarkets, rewardAmount, type HolderDistribution, type RewardConfiguration, type RewardMarket } from './rewards-data.ts';
 
 type Review = { market: RewardMarket; distribution?: HolderDistribution };
@@ -55,31 +56,47 @@ export function Rewards({ creator = false }: { creator?: boolean }) {
       setError(message); toast.error('Claim unavailable', { description: message });
     } finally { submitLock.current = false; setSubmitting(false); }
   }
+  const rows = visible.map(market => {
+    const pending = market.distributions.filter(d => d.proofAvailable && !d.claimed && (d.quote || d.base));
+    const amount = creator ? market.rewards.creatorClaimable : pending.reduce((sum, d) => ({ quote: sum.quote + d.quote, base: sum.base + d.base }), { quote: 0n, base: 0n });
+    const unverified = !creator && market.distributions.some(d => !d.proofAvailable && !d.claimed);
+    return { market, amount, next: creator ? { market } : pending[0] && { market, distribution: pending[0] }, unverified };
+  });
+  const totals = new Map<string, bigint>();
+  for (const { market, amount } of rows) {
+    if (amount.quote) totals.set(market.config.quoteSymbol, (totals.get(market.config.quoteSymbol) ?? 0n) + amount.quote);
+    if (amount.base) totals.set(market.config.symbol, (totals.get(market.config.symbol) ?? 0n) + amount.base);
+  }
+  const live = configuration?.enabled && wallet && !loading;
+  const amountParts = (amount: { quote: bigint; base: bigint }, market: RewardMarket) =>
+    [amount.quote ? `${rewardAmount(amount.quote)} ${market.config.quoteSymbol}` : '', amount.base ? `${rewardAmount(amount.base)} ${market.config.symbol}` : ''].filter(Boolean);
   return <div className="page-wrap rewards-page">
-    <PageHeader title={creator ? 'Creator rewards' : 'Holder rewards'} description={creator ? 'Your share of fees collected by the tokens you create.' : 'Your share of native trading fees, based on how long you hold.'}
-      actions={<button type="button" className="button button-secondary" onClick={refreshData} disabled={loading || nativeBusy || submitting}><RefreshCw size={16} />{loading ? 'Refreshing…' : 'Refresh'}</button>} />
-    <nav className="segmented reward-navigation" aria-label="Reward pages"><a href="/rewards" aria-current={!creator ? 'page' : undefined} className={!creator ? 'active' : ''}>Holder rewards</a><a href="/creator" aria-current={creator ? 'page' : undefined} className={creator ? 'active' : ''}>Creator rewards</a></nav>
-    {error && <Notice error>{error}</Notice>}    {wallet && configuration?.enabled && !wallet.nativeLocalReady && <Notice>This wallet account does not expose the local transaction-signing capabilities required for claims. Choose a compatible Solana account in the wallet menu.</Notice>}
-    {loading ? <Skeleton page /> : <>
-      {!configuration?.enabled && !error && <section className="panel form-panel"><div className="section-heading"><h2>Claims await a verified deployment</h2><Tag>Local implementation</Tag></div><p className="muted">Native claim settlement is implemented locally. This preview has no configured live reward markets or distributions, so there are no verified balances to claim.</p><div className="button-row">{!wallet && <button type="button" className="button button-primary" onClick={openWallet}>Connect wallet</button>}<a href="/docs" className="button button-secondary">How rewards work</a></div></section>}
-      {configuration?.enabled && !wallet && <section className="panel form-panel"><Empty title="Connect to see your rewards">Your connected wallet identifies your creator markets, eligible distributions and previous claims.</Empty><button type="button" className="button button-primary" onClick={openWallet}>Connect wallet</button></section>}
-      {configuration?.enabled && wallet && !visible.length && !error && <section className="panel"><Empty title={creator ? 'No creator markets for this wallet' : 'No published reward markets'}>{creator ? 'Tokens whose mint-authority signature matches this wallet will appear here.' : 'Verified native market distributions will appear here after publication.'}</Empty></section>}
-      {visible.map(market => <section className="panel form-panel reward-market" key={market.accounts.market}>
-        <div className="section-heading"><div><h2>{market.config.symbol}</h2><Address value={market.accounts.baseMint} label="token mint" /></div><Tag>Confirmed · slot {market.slot.toLocaleString()}</Tag></div>
-        <div className="reward-market-links"><a className="text-link" href="/creator">Creator</a><Address value={market.rewards.creator} label="creator wallet" /><a className="text-link" href="/markets/counterflow">Market status</a></div>
-        {!market.activeProfile && <Notice>An active protected profile is required. Rewards are delivered into that profile; spending from it requires independent authorization. <a href="/vault">View your vault</a>.</Notice>}
-        {creator ? <><dl className="quote-details"><div><dt>Earned</dt><dd>{rewardAmount(market.rewards.allocation.quote.creator)} {market.config.quoteSymbol} + {rewardAmount(market.rewards.allocation.base.creator)} {market.config.symbol}</dd></div><div><dt>Previously claimed</dt><dd>{rewardAmount(market.rewards.creatorPaid.quote)} {market.config.quoteSymbol} + {rewardAmount(market.rewards.creatorPaid.base)} {market.config.symbol}</dd></div><div><dt>Claimable</dt><dd>{rewardAmount(market.rewards.creatorClaimable.quote)} {market.config.quoteSymbol} + {rewardAmount(market.rewards.creatorClaimable.base)} {market.config.symbol}</dd></div></dl>
-          <button type="button" className="button button-primary" disabled={!market.activeProfile || nativeBusy || submitting || (!market.rewards.creatorClaimable.quote && !market.rewards.creatorClaimable.base)} onClick={() => setReview({ market })}><ArrowDownToLine size={16} />Review claim</button></> :
-          <>{!market.distributions.length ? <Empty title="No completed distributions">Holder fees remain reserved for eligible distributions. A balance alone does not establish a claim.</Empty> : market.distributions.map(distribution => <div className="reward-distribution" key={String(distribution.endSlot)}>
-            <div><h3>Slots {distribution.startSlot.toLocaleString()}–{distribution.endSlot.toLocaleString()}</h3><p className="muted">{distribution.claimed ? 'Claimed' : !distribution.proofAvailable ? 'Proof unavailable · eligibility unverified' : distribution.quote || distribution.base ? 'Available to claim' : 'No claimable amount in this proof'}</p></div>
-            <p className="mono">{distribution.proofAvailable || distribution.claimed ? `${rewardAmount(distribution.quote)} ${market.config.quoteSymbol} + ${rewardAmount(distribution.base)} ${market.config.symbol}` : 'Amount unverified'}</p>
-            <details><summary>Distribution evidence</summary><p className="muted">Published total: {rewardAmount(distribution.publishedQuote)} {market.config.quoteSymbol} + {rewardAmount(distribution.publishedBase)} {market.config.symbol}. Eligibility is calculated from finalized holding-time records by the distribution publisher.</p><Address value={distribution.sourceHash} label="source archive digest" /></details>
-            <button type="button" className="button button-primary" disabled={!market.activeProfile || !distribution.proofAvailable || distribution.claimed || (!distribution.quote && !distribution.base) || nativeBusy || submitting} onClick={() => setReview({ market, distribution })}>{distribution.claimed ? 'Already claimed' : 'Review claim'}</button>
-          </div>)}</>}
-      </section>)}
-    </>}
-    <div className="settings-grid reward-explanation"><section className="panel form-panel"><h2><ShieldCheck size={19} />{creator ? 'Tied to your token' : 'Holding time matters'}</h2><p className="muted">{creator ? 'Creator rewards belong to the issuer recorded at market creation. Each claim uses separate paid counters and cannot draw from trading reserves.' : 'Eligible wallet and protected-vault balances are combined over each reward period. Transfers change holding time at their actual slot. Creator, liquidity, protocol and unverified escrow balances are excluded.'}</p><p className="muted">Rewards come from collected fees on Counterflow’s native markets. External pool trades do not fund these distributions.</p></section><section className="panel form-panel"><h2>Claim into protected custody</h2><p className="muted">Review the exact assets and destination before signing. A completed claim deposits into your protected profile. Network and account-creation fees are separate.</p><p className="muted">Holder claims verify an immutable distribution proof. The publisher remains responsible for the completeness and fairness of its holding records.</p><a className="text-link" href={creator ? '/rewards' : '/creator'}>{creator ? 'View holder rewards' : 'View creator rewards'}</a></section></div>
-    <section className="panel form-panel"><h2>Claim history</h2>{!history.length ? <Empty title="No claim receipts yet">Your submitted signatures and confirmed outcomes will appear here. Browser history is limited to this device.</Empty> : <div className="reward-history">{history.map(receipt => <div className="reward-distribution" key={receipt.signature}><div className="section-heading"><Address value={receipt.signature} label="claim signature" /><Tag>{receipt.status.replaceAll('-', ' ')}</Tag></div>{receipt.error && <Notice error>{receipt.error}</Notice>}<button type="button" className="button button-secondary" disabled={!!checking || nativeBusy} onClick={async () => { setChecking(receipt.signature); try { const result = await reconcileNativeReceipt(receipt.signature); if (result.status === 'confirmed' || result.status === 'finalized') refreshData(); } catch (issue) { toast.error(issue instanceof Error ? issue.message : 'Status lookup failed. Retry this signature.'); } finally { setChecking(''); } }}>{checking === receipt.signature ? 'Checking…' : 'Check confirmation'}</button></div>)}</div>}</section>
-    {review && <Dialog title="Review reward claim" onClose={() => { if (!submitting && !nativeBusy) setReview(undefined); }}><p>Deposit into your protected profile:</p><Address value={review.market.accounts.profile} label="protected profile" /><dl className="quote-details"><div><dt>{review.market.config.quoteSymbol}</dt><dd>{rewardAmount(creator ? review.market.rewards.creatorClaimable.quote : review.distribution!.quote)}</dd></div><div><dt>{review.market.config.symbol}</dt><dd>{rewardAmount(creator ? review.market.rewards.creatorClaimable.base : review.distribution!.base)}</dd></div></dl><Notice>A wallet approval is not confirmation. Check the resulting signature before submitting another claim.</Notice>{error && <Notice error>{error}</Notice>}<button className="button button-primary" type="button" disabled={submitting || nativeBusy} onClick={claim}>{submitting || nativeBusy ? 'Awaiting wallet and validator…' : 'Approve claim in wallet'}</button></Dialog>}
+    <div className="rewards-column">
+      <PageHeader title="Rewards" actions={<button type="button" className="button button-secondary" onClick={refreshData} disabled={loading || nativeBusy || submitting}><RefreshCw size={16} />{loading ? 'Refreshing…' : 'Refresh'}</button>} />
+      <nav className="segmented reward-navigation" aria-label="Reward type"><a href="/rewards" aria-current={!creator ? 'page' : undefined} className={!creator ? 'active' : ''}>Holder</a><a href="/creator" aria-current={creator ? 'page' : undefined} className={creator ? 'active' : ''}>Creator</a></nav>
+      {error && <Notice error>{error}</Notice>}
+      {wallet && configuration?.enabled && !wallet.nativeLocalReady && <Notice>This wallet can't sign claims. Try another wallet.</Notice>}
+      {loading ? <Skeleton page /> : !configuration?.enabled && !error ? <section className="panel reward-card"><Empty title="Rewards aren't live yet" /></section>
+        : configuration?.enabled && !wallet ? <section className="panel reward-card"><Empty title="Connect your wallet to see rewards" /><button type="button" className="button button-primary" onClick={openWallet}>Connect wallet</button></section>
+        : live && <section className="panel reward-card" aria-label={creator ? 'Creator rewards' : 'Holder rewards'}>
+          <div className="reward-total"><span>Claimable</span>{totals.size ? [...totals].map(([symbol, value]) => <strong key={symbol}>{rewardAmount(value)} <small>{symbol}</small></strong>) : <strong>0</strong>}</div>
+          {!rows.length ? <p className="reward-none">{creator ? 'No tokens created with this wallet.' : 'No rewards yet.'}</p> : <ul className="reward-rows">{rows.map(({ market, amount, next, unverified }) => {
+            const parts = amountParts(amount, market);
+            return <li key={market.accounts.market}>
+              <a className="reward-project" href={'/markets/native-' + market.accounts.market}><TokenMark symbol={market.config.symbol} size={32} /><strong>{market.config.symbol}</strong></a>
+              <span className="reward-amount">{parts.length ? parts.map(part => <span key={part}>{part}</span>) : <span className="muted">{unverified ? 'Unverified' : '0'}</span>}</span>
+              {!market.activeProfile ? <a className="button button-secondary" href="/vault">Set up vault</a>
+                : <button type="button" className="button button-primary" disabled={!next || !parts.length || nativeBusy || submitting} onClick={() => next && setReview(next)}>Claim</button>}
+            </li>;
+          })}</ul>}
+        </section>}
+      {history.length > 0 && <section className="panel reward-card"><h2>Recent claims</h2><ul className="reward-rows">{history.map(receipt => <li key={receipt.signature}>
+        <Address value={receipt.signature} label="claim signature" /><Tag>{receipt.status.replaceAll('-', ' ')}</Tag>
+        <button type="button" className="button button-secondary" disabled={!!checking || nativeBusy} onClick={async () => { setChecking(receipt.signature); try { const result = await reconcileNativeReceipt(receipt.signature); if (result.status === 'confirmed' || result.status === 'finalized') refreshData(); } catch (issue) { toast.error(issue instanceof Error ? issue.message : 'Status lookup failed. Retry this signature.'); } finally { setChecking(''); } }}>{checking === receipt.signature ? 'Checking…' : 'Check'}</button>
+        {receipt.error && <Notice error>{receipt.error}</Notice>}
+      </li>)}</ul></section>}
+      <nav className="reward-links" aria-label="Learn more"><a className="text-link" href={creator ? '/docs?topic=creator-rewards' : '/docs?topic=holder-rewards'}>How {creator ? 'creator' : 'holder'} rewards work</a><a className="text-link" href="/vault">Your vault</a></nav>
+    </div>
+    {review && <Dialog title="Claim rewards" onClose={() => { if (!submitting && !nativeBusy) setReview(undefined); }}><dl className="quote-details"><div><dt>{review.market.config.quoteSymbol}</dt><dd>{rewardAmount(creator ? review.market.rewards.creatorClaimable.quote : review.distribution!.quote)}</dd></div><div><dt>{review.market.config.symbol}</dt><dd>{rewardAmount(creator ? review.market.rewards.creatorClaimable.base : review.distribution!.base)}</dd></div><div><dt>Goes to</dt><dd>Your vault</dd></div></dl>{error && <Notice error>{error}</Notice>}<button className="button button-primary" type="button" disabled={submitting || nativeBusy} onClick={claim}>{submitting || nativeBusy ? 'Waiting for wallet…' : 'Approve in wallet'}</button></Dialog>}
   </div>;
 }

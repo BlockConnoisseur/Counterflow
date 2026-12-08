@@ -10,3 +10,9 @@ dist
 *.log
 **/payer.json
 **/*keypair*.json
+.counterflow-*
+audits
+video
+.claude
+**/*seed*.json
+deploy/native-api/deployment.json

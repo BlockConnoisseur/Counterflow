@@ -21,7 +21,7 @@ export function NativeDiscover({ search }: { search: string }) {
   if (tab === 'Watchlist') parameters.set('watch', watched);
   const feed = useNativeData<IndexedMarket[]>('/markets?' + parameters);
   const rows = Array.isArray(feed.data?.data) ? feed.data.data : [];
-  return <div className="page-wrap discover-page"><PageHeader title="Discover" description="New pairs. Final stretch. Graduated." actions={<a className="button button-primary" href="/launch">Launch a token</a>} />
+  return <div className="page-wrap discover-page"><PageHeader title="Discover" actions={<a className="button button-primary" href="/launch">Launch a token</a>} />
     <nav className="tabs tabs-scroll" aria-label="Market feeds">{['All markets', 'Watchlist'].map(item => <button type="button" key={item} className={tab === item ? 'active' : ''} aria-pressed={tab === item} onClick={() => { setTab(item); setCursor(0); }}>{item}</button>)}<a href="/markets?source=external">External markets</a>{simulationEnabled && <a href="/markets/counterflow">Simulation</a>}</nav>
     <div className="toolbar"><label className="search-box"><Search size={17} /><input type="search" maxLength={128} aria-label="Search native markets" placeholder="Search symbol, mint or market" value={filter} onChange={event => setFilter(event.target.value)} /></label><div className="feed-sort"><Select label="Sort tokens on this page" value={sort} onChange={setSort} options={[{ value: 'newest', label: 'Newest' }, { value: 'volume', label: 'Volume' }, { value: 'progress', label: 'Curve progress' }]} /></div></div>
     {!simulationEnabled && <Source {...feed} />}

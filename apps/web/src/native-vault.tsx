@@ -60,7 +60,7 @@ export function CredentialPanel({ binding, profile, disabled = false, compact = 
     } catch (issue) { setError(message(issue)); }
   }
   return <section className={compact ? '' : 'panel form-panel'}>{!compact && <><div className="region-head"><h2>Independent credential</h2><Fingerprint size={22} aria-hidden="true" /></div>
-    <p className="muted">A separate ML-DSA key authorizes protected operations. Its encrypted backup stays on this device; the secret is never sent to your wallet or a server.</p></>}
+    <p className="muted">Your post-quantum key is encrypted and never leaves this device.</p></>}
     <Tag>{snapshot.unlocked ? 'Unlocked on this page' : existing ? 'Locked' : 'Not stored on this device'}</Tag>
     {snapshot.fingerprint && <div><p className="small muted">Credential fingerprint</p><Address value={snapshot.fingerprint} label="credential fingerprint" /></div>}
     {binding && !snapshot.unlocked && <>
@@ -212,7 +212,7 @@ export function NativeVault() {
   // Opened only to unlock: close as soon as the key is unlocked, so the next press moves tokens.
   useEffect(() => { if (setupOpen && unlockOnly.current && ready && unlocked) { unlockOnly.current = false; setSetupOpen(false); } }, [setupOpen, ready, unlocked]);
 
-  return <div className="page-wrap vault-page"><PageHeader title="Vault" description="Only your post-quantum key can move tokens out." actions={<button className="button button-secondary" type="button" disabled={loading || locked} onClick={refreshData}><RefreshCw size={16} />Refresh</button>} />
+  return <div className="page-wrap vault-page"><PageHeader title="Vault" actions={<button className="button button-secondary" type="button" disabled={loading || locked} onClick={refreshData}><RefreshCw size={16} />Refresh</button>} />
     {(error || session.error) && <Notice error>{error || session.error}</Notice>}
     {loading && !configuration ? <Skeleton page /> : !configuration?.enabled ? <section className="panel form-panel"><Empty title="The vault is not connected to a network">No balance or protection status is shown until the site is configured with a reviewed deployment.</Empty><a className="button button-secondary" href="/protocol">Review deployment status</a></section> : <>
       <div className="vault-layout">

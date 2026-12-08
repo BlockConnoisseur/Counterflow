@@ -142,7 +142,7 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
       {query.trim() && <button type="button" className="button button-secondary" onClick={() => { navigate('/discover?q=' + encodeURIComponent(query.trim())); setPanel(null); }}>Search market data</button>}
     </Dialog>}
     {panel === 'wallet' && <Dialog title={wallet ? 'Wallet connection' : 'Connect a wallet'} onClose={() => setPanel(null)}>
-      <p className="muted">Connect for balances, protected transfers and claims. Each operation needs a verified deployment and your wallet's approval. Mainnet execution is disabled.</p>
+      <p className="muted">Mainnet isn't live yet.</p>
       {wallet ? <div className="wallet-row"><div><b>{wallet.name}</b><div><Address value={wallet.address} label="wallet address" /></div></div><button className="button button-secondary" type="button" disabled={walletBusy} onClick={async () => { setWalletBusy(true); try { await disconnectWallet(); } finally { setWalletBusy(false); } }}>{walletBusy ? 'Disconnecting…' : 'Disconnect'}</button></div> :
         <>
           {wallets.length ? wallets.map(entry => <button className="wallet-option" key={entry.name} type="button" disabled={walletBusy} onClick={async () => {

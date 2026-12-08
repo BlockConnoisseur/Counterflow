@@ -257,7 +257,7 @@ export function Docs({ search }: { search: string }) {
     <div className="page-wrap documentation">
       <PageHeader
         title="Documentation"
-        description="From your first wallet connection to the details of native settlement."
+       
       />
       <div className="handbook-layout">
         <aside
