@@ -22,11 +22,13 @@ export default defineConfig({
   server: {
     proxy: {
       "/api/native": { target: "http://127.0.0.1:8788", changeOrigin: false },
+      "/api/feed": { target: "http://127.0.0.1:8789", changeOrigin: false },
     },
   },
   preview: {
     proxy: {
       "/api/native": { target: "http://127.0.0.1:8788", changeOrigin: false },
+      "/api/feed": { target: "http://127.0.0.1:8789", changeOrigin: false },
     },
   },
   build: { outDir: "../../dist", emptyOutDir: true },

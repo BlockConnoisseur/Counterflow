@@ -47,3 +47,4 @@ Thumbs.db
 # Devnet keys (never mainnet)
 .counterflow-devnet/
 .counterflow-mainnet/
+packages/feed/idl/

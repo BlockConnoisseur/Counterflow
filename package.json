@@ -14,7 +14,10 @@
     "test:wallet-client": "node --test tests/native-client/wallet-lifecycle.test.mjs tests/native-client/native-wallet-flow.test.mjs",
     "index:native": "node scripts/development/index-native.mjs",
     "test:indexer": "node --test tests/indexer/*.test.mjs",
-    "test:turnkey": "node --test tests/native-client/turnkey-wallet.test.mjs"
+    "test:turnkey": "node --test tests/native-client/turnkey-wallet.test.mjs",
+    "feed": "node scripts/feed/run.mjs",
+    "feed:idl": "node scripts/feed/fetch-idl.mjs",
+    "test:feed": "node --test tests/feed/*.test.mjs"
   },
   "engines": {
     "node": "24.x"

@@ -21,10 +21,12 @@ const Protocol = lazy(() => import('./workspace.tsx').then(module => ({ default:
 const SettingsPage = lazy(() => import('./workspace.tsx').then(module => ({ default: module.SettingsPage })));
 const Vault = lazy(() => import('./workspace.tsx').then(module => ({ default: module.Vault })));
 const Rewards = lazy(() => import('./rewards.tsx').then(module => ({ default: module.Rewards })));
+const LiveDiscover = lazy(() => import('./terminal.tsx').then(module => ({ default: module.LiveDiscover })));
+const TokenTerminal = lazy(() => import('./terminal.tsx').then(module => ({ default: module.TokenTerminal })));
 
 const pageMetadata: Record<string, [string, string]> = {
   '/': ['Counterflow — Value flows forward. Verification flows back.', 'Independent authorization and native market infrastructure on Solana. Explore Counterflow’s trading and security model.'],
-  '/discover': ['Discover | Counterflow', 'Follow Counterflow native market availability and explore external read-only Solana market data.'],
+  '/discover': ['Discover | Counterflow', 'New, almost bonded and migrated Solana tokens, live from the chain.'],
   '/markets': ['Markets | Counterflow', 'Explore native market status and external indexed pools, with clear sources and execution availability.'],
   '/launch': ['Launch a token | Counterflow', 'Prepare and save a token configuration with transparent fees, authorities and publication requirements.'],
   '/vault': ['Security vault | Counterflow', 'Review protected custody availability and independent authorization. Local simulation is optional.'],
@@ -49,7 +51,7 @@ function App() {
   const path = requestedPath === '/markets' ? '/discover' : requestedPath;
   useEffect(() => { if (requestedPath === '/markets') history.replaceState(null, '', '/discover' + (search ? '?' + search : '')); }, [requestedPath, search]);
   useEffect(() => {
-    const [title, description] = pageMetadata[path] ?? (path.startsWith('/markets/') ? ['Trading terminal | Counterflow', 'Inspect market data, source freshness and trading availability in the Counterflow terminal.'] : ['Page not found | Counterflow', 'This Counterflow destination is unavailable. Return home or browse markets.']);
+    const [title, description] = pageMetadata[path] ?? (path.startsWith('/markets/') || path.startsWith('/token/') ? ['Trading terminal | Counterflow', 'Inspect market data, source freshness and trading availability in the Counterflow terminal.'] : ['Page not found | Counterflow', 'This Counterflow destination is unavailable. Return home or browse markets.']);
     if (path !== '/docs') document.title = title;
     document.querySelector('meta[name="description"]')?.setAttribute('content', description);
     document.querySelector('meta[property="og:title"]')?.setAttribute('content', title);
@@ -70,7 +72,8 @@ function App() {
   }, []);
   let page;
   if (path === '/') page = <Overview />;
-  else if (path === '/discover' || path === '/markets') page = new URLSearchParams(search).get('source') === 'external' ? <Discover directory={true} search={search} /> : <NativeDiscover search={search} />;
+  else if (path === '/discover' || path === '/markets') { const source = new URLSearchParams(search).get('source'); page = source === 'external' ? <Discover directory={true} search={search} /> : source === 'native' ? <NativeDiscover search={search} /> : <LiveDiscover />; }
+  else if (/^\/token\/[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(path)) page = <TokenTerminal key={path} mint={path.slice('/token/'.length)} />;
   else if (/^\/markets\/native-[^/]+$/.test(path)) page = <NativeTerminal key={path} id={path.slice('/markets/native-'.length)} />;
   else if (/^\/markets\/[^/]+$/.test(path)) page = <Terminal key={path} id={path.slice('/markets/'.length)} />;
   else if (path === '/launch') page = <Launch />;

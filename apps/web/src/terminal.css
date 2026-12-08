@@ -1,0 +1,96 @@
+/* Live terminal: discovery feed and token page. Built on the space theme tokens. */
+.live-discover .feed-bar { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.live-discover .feed-bar h1 { font-size: clamp(24px, 2.4vw, 32px); margin: 0; }
+.feed-search { position: relative; flex: 1; max-width: 440px; }
+.feed-search .search-box { width: 100%; min-height: 40px; }
+.feed-search-results { position: absolute; z-index: 20; inset: calc(100% + 6px) 0 auto; margin: 0; padding: 6px; list-style: none; border: 1px solid var(--glass-edge); border-radius: 12px; background: var(--surface); box-shadow: 0 18px 40px var(--shadow); }
+.feed-search-results a { display: grid; grid-template-columns: 24px auto 1fr auto; align-items: center; gap: 9px; padding: 8px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 13px; }
+.feed-search-results a:hover, .feed-search-results a:focus-visible { background: var(--surface-2); }
+.feed-search-results a span:not(.mono) { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.feed-status { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.feed-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--warning); }
+.feed-status.live::before { background: var(--positive); }
+
+.live-discover .lifecycle-column > header { flex-wrap: nowrap; }
+.feed-filter { position: relative; margin-left: auto; width: 34px; height: 34px; }
+.feed-filter-count { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; border-radius: 8px; background: var(--primary); color: var(--on-primary); font: 600 10px/16px var(--mono); text-align: center; }
+
+.feed-card { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 11px; align-items: start; padding: 11px 12px 13px; border-bottom: 1px solid var(--line-soft); }
+.feed-card:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.feed-card-link { position: absolute; inset: 0; z-index: 0; border-radius: 0; }
+.feed-card-link:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.feed-card a:not(.feed-card-link), .feed-card button { position: relative; z-index: 1; }
+.feed-image { width: 48px; height: 48px; border-radius: 9px; object-fit: cover; background: var(--surface-2); }
+.feed-initials { display: grid; place-items: center; color: var(--muted); font: 600 15px var(--mono); text-transform: uppercase; }
+.feed-card-main { min-width: 0; display: grid; gap: 5px; }
+.feed-card-title { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.feed-card-title b { font-size: 15px; white-space: nowrap; }
+.feed-name { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.feed-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--muted); font-size: 12px; }
+.feed-card-meta > span { display: inline-flex; align-items: center; gap: 3px; }
+.feed-social { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--muted); font-size: 12px; text-decoration: none; }
+.feed-social:hover { background: var(--surface-2); color: var(--text); }
+.feed-card-flags { display: flex; flex-wrap: wrap; gap: 5px; }
+.flag { padding: 1px 6px; border: 1px solid var(--line-soft); border-radius: 5px; color: var(--muted); font: 11px/17px var(--mono); }
+.flag.warn { border-color: color-mix(in srgb, var(--warning) 55%, transparent); color: var(--warning); }
+.up { color: var(--positive); }
+.down { color: var(--negative); }
+.feed-card-numbers { display: grid; justify-items: end; gap: 3px; font: 12px var(--mono); white-space: nowrap; }
+.feed-card-numbers small { color: var(--muted); font-size: 11px; }
+.feed-card-numbers b { font-weight: 500; }
+.feed-star { width: 30px; height: 30px; }
+.feed-star[aria-pressed='true'] { color: var(--warning); }
+.feed-progress { position: absolute; left: 12px; right: 12px; bottom: 5px; height: 2px; border-radius: 1px; background: var(--line-soft); overflow: hidden; }
+.feed-progress span { display: block; height: 100%; background: var(--positive); }
+
+.filter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.input-unit { position: relative; display: block; }
+.input-unit small { position: absolute; right: 12px; top: 50%; translate: 0 -50%; color: var(--muted); font: 12px var(--mono); pointer-events: none; }
+.input-unit input { padding-right: 52px; font-family: var(--mono); }
+.check-row { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 8px; font-size: 14px; }
+.check-row input { width: 18px; height: 18px; accent-color: var(--primary); }
+
+.token-terminal .token-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px 14px; margin-bottom: 14px; }
+.token-id h1 { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 26px; }
+.token-id h1 span { overflow: hidden; color: var(--muted); font-size: 14px; font-weight: 450; text-overflow: ellipsis; white-space: nowrap; }
+.token-stats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; margin: 0; border: 1px solid var(--line-soft); border-radius: 12px; overflow: hidden; background: var(--line-soft); }
+.token-stats > div { padding: 10px 12px; background: var(--surface); }
+.token-stats dt { color: var(--muted); font-size: 12px; }
+.token-stats dd { margin: 4px 0 0; font: 500 14px var(--mono); }
+.token-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; grid-template-areas: 'chart trade' 'activity trade'; gap: 12px; align-items: start; }
+.token-chart { grid-area: chart; min-width: 0; }
+.trade-panel { grid-area: trade; position: sticky; top: 76px; display: grid; gap: 12px; padding: 14px; border: 1px solid var(--glass-edge); border-radius: 14px; background: var(--surface); }
+.trade-panel .field { margin: 0; }
+.trade-panel p { margin: 0; line-height: 1.45; }
+.segment-small button { min-height: 36px; padding: 5px 10px; font-size: 13px; }
+.preset-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.chip { min-height: 36px; border: 1px solid var(--line-soft); border-radius: 8px; background: transparent; color: var(--text); font: 13px var(--mono); }
+.chip:hover { background: var(--surface-2); }
+.trade-submit { width: 100%; }
+.trade-submit.buy { background: var(--positive); color: var(--canvas); }
+.trade-submit.sell { background: var(--negative); color: var(--paper); }
+.trade-submit:disabled { opacity: .5; cursor: not-allowed; }
+.token-activity { grid-area: activity; min-width: 0; border: 1px solid var(--glass-edge); border-radius: 14px; background: var(--surface); padding: 8px; }
+.token-activity .tabs { margin-bottom: 4px; }
+.trades-table, .holders-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+:is(.trades-table, .holders-table) th { padding: 8px 10px; color: var(--muted); font-size: 12px; font-weight: 500; text-align: left; }
+:is(.trades-table, .holders-table) td { padding: 7px 10px; border-top: 1px solid var(--line-soft); }
+:is(.trades-table, .holders-table) td .tag { margin-left: 6px; }
+.trades-table tr.buy td:nth-child(2) { color: var(--positive); }
+.trades-table tr.sell td:nth-child(2) { color: var(--negative); }
+.holders-summary { margin: 6px 10px 8px; }
+
+@media (max-width: 1100px) {
+  .token-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .token-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'chart' 'trade' 'activity'; }
+  .trade-panel { position: static; }
+}
+@media (max-width: 720px) {
+  .live-discover .feed-bar { flex-wrap: wrap; }
+  .live-discover .feed-bar h1 { order: 0; }
+  .feed-status { order: 1; }
+  .feed-search { order: 2; flex-basis: 100%; max-width: none; }
+  .token-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filter-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .feed-card { transition: none; } }

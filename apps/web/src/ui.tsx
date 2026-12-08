@@ -93,10 +93,10 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
   const [panelBusy, setWalletBusy] = useState(false);
   const [turnkeyRequest, setTurnkeyRequest] = useState(0);
   const walletBusy = panelBusy || walletRequestBusy;
-  const section = path.startsWith('/markets') ? '/discover' : '/' + path.split('/')[1];
+  const section = path.startsWith('/markets') || path.startsWith('/token/') ? '/discover' : '/' + path.split('/')[1];
   const home = path === '/';
-  const primary = destinations.filter(item => ['/discover', '/markets', '/launch', '/portfolio', '/vault', '/rewards'].includes(item.route));
-  const mobile = destinations.filter(item => ['/discover', '/launch', '/vault', '/portfolio'].includes(item.route));
+  const primary = destinations.filter(item => ['/discover', '/markets', '/portfolio', '/vault', '/rewards'].includes(item.route));
+  const mobile = destinations.filter(item => ['/discover', '/vault', '/portfolio', '/rewards'].includes(item.route));
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
