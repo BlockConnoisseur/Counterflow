@@ -38,7 +38,17 @@ fn withdrawal(f: &Fixture, mint: Pubkey, program: Pubkey, context: Context, proo
     instruction
 }
 
+/// Mollusk needs every named account; ones the test never created exist empty.
+fn with_named(instruction: &Instruction, accounts: &[(Pubkey, Account)]) -> Vec<(Pubkey, Account)> {
+    let mut all = accounts.to_vec();
+    for meta in &instruction.accounts {
+        if !all.iter().any(|(key, _)| *key == meta.pubkey) { all.push((meta.pubkey, Account::default())); }
+    }
+    all
+}
+
 fn refused(mollusk: &Mollusk, instruction: &Instruction, accounts: &[(Pubkey, Account)]) {
+    let accounts = &with_named(instruction, accounts);
     let result = mollusk.process_instruction(instruction, accounts);
     assert!(result.program_result.is_err(), "expected refusal: {:?}", instruction.data.get(..8));
     for (key, before) in accounts { assert_eq!(value(&result.resulting_accounts, *key), before, "rollback {key}"); }
@@ -209,7 +219,8 @@ fn protected_swap_refuses_routes_the_intent_does_not_name() {
         protected_swap(&f, (quote, SPL_TOKEN), (flagship, TOKEN), pool, context, &[0; 2420]),
     ] { refused(&mollusk, &bad, &accounts); }
     for (case, index, meta) in [("payer", 18, ro(f.user)), ("referral", 21, rw(stranger)), ("input", 12, rw(wallet)), ("output", 13, rw(stranger))] {
-        let result = mollusk.process_instruction(&edit(index, meta), &accounts).program_result;
+        let bad = edit(index, meta);
+        let result = mollusk.process_instruction(&bad, &with_named(&bad, &accounts)).program_result;
         assert!(format!("{result:?}").contains("Custom(142)"), "{case}: {result:?}");
     }
     // The correctly signed route gets past every vault check and fails only inside the venue,
