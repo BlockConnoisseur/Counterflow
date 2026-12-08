@@ -2,7 +2,7 @@
 // Usage:
 //   node --experimental-strip-types scripts/release/prelaunch-check.mjs --rpc <url> --mint <address> \
 //     [--config deploy/mainnet/programs.json] [--vault <address>] [--hook <address>] \
-//     --pins <program-pin.mjs output> [--flagship deploy/mainnet/flagship.json] [--issuing-authority <address>]
+//     --pins <program-pin.mjs output> [--flagship deploy/mainnet/flagship.json] [--issuing-authority <address>] [--mode flagship|launchpad]
 // Run it after deployment and governance handover, again before the pool opens, and before any announcement.
 import { readFileSync } from 'node:fs';
 import { address } from '@solana/kit';
@@ -40,6 +40,7 @@ const results = await checkLaunch(fetchAccount, {
   decimals: flagship?.token?.decimals,
   totalSupply: flagship?.token?.totalSupply ? BigInt(flagship.token.totalSupply) : undefined,
   issuingAuthority: args['issuing-authority'] ? address(args['issuing-authority']) : undefined,
+  mode: args.mode === 'flagship' ? 'flagship' : 'launchpad',
 });
 for (const { check, ok, detail } of results) console.log(`${ok ? (detail.startsWith('PENDING') ? 'WAIT' : 'PASS') : 'FAIL'}  ${check}: ${detail}`);
 const ready = readyToLaunch(results);

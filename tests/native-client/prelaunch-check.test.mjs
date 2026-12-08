@@ -22,10 +22,11 @@ function programData(authority) {
   data.set(code, 45);
   return data;
 }
-function mintData({ mintAuthority = null, freeze = null, hookAuthority = null, hookProgram = hook, extra = [], supply = 1_000_000_000n * 10n ** 6n } = {}) {
-  const tlv = [[14, new Uint8Array(64)], [18, new Uint8Array(64)], ...extra];
-  if (hookAuthority) tlv[0][1].set(enc.encode(hookAuthority), 0);
-  if (hookProgram) tlv[0][1].set(enc.encode(hookProgram), 32);
+function mintData({ mintAuthority = null, freeze = null, hookAuthority = null, hookProgram = hook, extra = [], supply = 1_000_000_000n * 10n ** 6n, noHook = false } = {}) {
+  const hookBody = new Uint8Array(64);
+  if (hookAuthority) hookBody.set(enc.encode(hookAuthority), 0);
+  if (hookProgram) hookBody.set(enc.encode(hookProgram), 32);
+  const tlv = [...(noHook ? [] : [[14, hookBody]]), [18, new Uint8Array(64)], ...extra];
   const size = 166 + tlv.reduce((sum, [, body]) => sum + 4 + body.length, 0);
   const data = new Uint8Array(size), view = new DataView(data.buffer);
   if (mintAuthority) { view.setUint32(0, 1, true); data.set(enc.encode(mintAuthority), 4); }
@@ -87,4 +88,14 @@ test('mint authority blocks launch, even the known issuance key', async () => {
   assert.deepEqual(failed(pending), []);
   assert.equal(readyToLaunch(pending), false);
   assert.deepEqual(failed(await checkLaunch(await chain({ mint: { supply: 5n } }), expected())), ['total supply']);
+});
+
+test('flagship mode: a two-way token must have no hook, and needs no hook accounts', async () => {
+  const flagship = expected({ mode: 'flagship' });
+  const passing = await checkLaunch(await chain({ mint: { noHook: true } }), flagship);
+  assert.deepEqual(failed(passing), []);
+  assert.equal(readyToLaunch(passing), true);
+  assert.deepEqual(failed(await checkLaunch(await chain(), flagship)), ['mint extensions allowed', 'no transfer hook (two-way token)']);
+  assert.deepEqual(failed(await checkLaunch(await chain({ mint: { noHook: true, freeze: stranger } }), flagship)), ['freeze authority revoked']);
+  assert.deepEqual(failed(await checkLaunch(await chain({ mint: { noHook: true } }), expected())), ['transfer hook present']);
 });

@@ -13,6 +13,7 @@ import { programDataPin } from './program-pin.ts';
 
 export const LOADER_V3 = address('BPFLoaderUpgradeab1e11111111111111111111111');
 export const TOKEN_2022 = address('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb');
+export const SPL_TOKEN = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
 
 // Token-2022 extension types (spl-token-2022 ExtensionType).
 const TRANSFER_HOOK = 14;
@@ -34,6 +35,9 @@ export interface LaunchExpectation {
   totalSupply?: bigint;
   /** Accepted only while tokens are still being issued; the check reports it as pending. */
   issuingAuthority?: Address;
+  /** 'flagship' (CF-32): a two-way token with no transfer hook, protected only inside the vault.
+   *  'launchpad' (default): the mandatory Counterflow hook. */
+  mode?: 'flagship' | 'launchpad';
 }
 
 export interface CheckResult { check: string; ok: boolean; detail: string }
@@ -106,15 +110,20 @@ export async function checkLaunch(fetchAccount: FetchAccount, expected: LaunchEx
   }
 
   const mintAccount = await fetchAccount(expected.mint);
-  const mint = mintAccount && mintAccount.owner === TOKEN_2022 ? decodeMint(mintAccount.data) : null;
-  if (!report('mint is Token-2022', !!mint && mint.initialized,
-    !mintAccount ? 'account not found' : mintAccount.owner !== TOKEN_2022 ? `owner ${mintAccount.owner}` : mint ? 'ok' : 'malformed mint')) return results;
+  const tokenPrograms: string[] = expected.mode === 'flagship' ? [TOKEN_2022, SPL_TOKEN] : [TOKEN_2022];
+  const mint = mintAccount && tokenPrograms.includes(mintAccount.owner) ? decodeMint(mintAccount.data) : null;
+  if (!report(expected.mode === 'flagship' ? 'mint is a token mint' : 'mint is Token-2022', !!mint && mint.initialized,
+    !mintAccount ? 'account not found' : !tokenPrograms.includes(mintAccount.owner) ? `owner ${mintAccount.owner}` : mint ? 'ok' : 'malformed mint')) return results;
 
+  const flagship = expected.mode === 'flagship';
+  const allowed = flagship ? { 18: 'MetadataPointer', 19: 'TokenMetadata' } as Record<number, string> : ALLOWED_EXTENSIONS;
   const hookExtension = mint!.extensions.find(extension => extension.type === TRANSFER_HOOK);
-  const unknown = mint!.extensions.filter(extension => !ALLOWED_EXTENSIONS[extension.type]).map(extension => extension.type);
+  const unknown = mint!.extensions.filter(extension => !allowed[extension.type]).map(extension => extension.type);
   report('mint extensions allowed', unknown.length === 0,
-    unknown.length ? `unexpected extension types ${unknown.join(', ')}` : mint!.extensions.map(extension => ALLOWED_EXTENSIONS[extension.type]).join(', '));
-  if (report('transfer hook present', !!hookExtension && hookExtension.data.length === 64, hookExtension ? 'ok' : 'no TransferHook extension')) {
+    unknown.length ? `unexpected extension types ${unknown.join(', ')}` : mint!.extensions.map(extension => allowed[extension.type]).join(', ') || 'none');
+  if (flagship) {
+    report('no transfer hook (two-way token)', !hookExtension, hookExtension ? 'TransferHook extension present' : 'none');
+  } else if (report('transfer hook present', !!hookExtension && hookExtension.data.length === 64, hookExtension ? 'ok' : 'no TransferHook extension')) {
     const authority = hookExtension!.data.subarray(0, 32), hookProgram = hookExtension!.data.subarray(32, 64);
     report('hook authority revoked', isZero(authority), isZero(authority) ? 'none' : `still held by ${decodeAddress(authority)}`);
     const pointsAt = isZero(hookProgram) ? null : decodeAddress(hookProgram);
@@ -131,6 +140,7 @@ export async function checkLaunch(fetchAccount: FetchAccount, expected: LaunchEx
     report('total supply', mint!.supply === want, `${mint!.supply}${mint!.supply === want ? '' : `, expected ${want}`}`);
   }
 
+  if (expected.mode === 'flagship') return results;
   const mintSeed = getAddressEncoder().encode(expected.mint) as Uint8Array;
   for (const [check, seed] of [['hook account list', 'extra-account-metas'], ['hook mint policy', 'mint-policy']] as const) {
     const at = await pda(expected.hook, [utf8(seed), mintSeed]);
