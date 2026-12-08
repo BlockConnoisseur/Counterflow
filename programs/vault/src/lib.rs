@@ -32,6 +32,7 @@ mod governance;
 mod launch;
 mod market;
 mod market_rewards;
+mod pump;
 mod recovery;
 mod venue;
 
@@ -95,6 +96,10 @@ pub fn process_instruction(
         launch::initialize(accounts, args)
     } else if tag == b"CFATAS01" && args.is_empty() {
         funding::prepare_accounts(accounts)
+    } else if tag == pump::TRADE {
+        pump::trade(accounts, args)
+    } else if tag == pump::WITHDRAW {
+        pump::withdraw(accounts, args)
     } else if tag == venue::SWAP {
         venue::swap(accounts, args)
     } else if tag == custody::DEPOSIT {

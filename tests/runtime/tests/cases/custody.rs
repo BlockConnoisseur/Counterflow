@@ -231,3 +231,6 @@ fn protected_swap_refuses_routes_the_intent_does_not_name() {
         "the vault reached the venue");
     assert_eq!(amount_of(&accounts, held_in), 500);
 }
+
+#[path = "pump_trading.rs"]
+mod pump_trading;
