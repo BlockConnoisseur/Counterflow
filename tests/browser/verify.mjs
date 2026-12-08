@@ -11,7 +11,7 @@ const browser = await chromium.launch({ executablePath: process.env.COUNTERFLOW_
 const checks = [];
 const errors = [];
 const clips = [];
-const routes = ['/', '/discover', '/markets', '/markets/counterflow', '/launch', '/portfolio', '/vault', '/explorer', '/protocol', '/docs', '/settings'];
+const routes = ['/', '/discover', '/discover?source=native', '/markets', '/markets/counterflow', '/launch', '/portfolio', '/vault', '/explorer', '/protocol', '/docs', '/settings'];
 const viewports = [1920, 1440, 1280, 1024, 768, 390, 375];
 const out = resolve(process.env.COUNTERFLOW_BROWSER_OUTPUT || resolve(tmpdir(), 'counterflow-browser'));
 await mkdir(out, { recursive: true });
@@ -29,7 +29,7 @@ try {
       if (route === '/markets/counterflow') await page.getByText('Native activity is not indexed').waitFor();
       const size = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, viewport: innerWidth }));
       assert.ok(size.doc <= size.viewport, 'Page overflow at ' + width + ' ' + route + ' ' + JSON.stringify(size));
-      if (route === '/discover' && (width === 1440 || width === 375)) {
+      if (route === '/discover?source=native' && (width === 1440 || width === 375)) {
         const visiblePanels = () => page.locator('.lifecycle-column:visible').count();
         assert.equal(await visiblePanels(), width === 375 ? 1 : 3, 'Responsive native lifecycle panels');
         if (width === 375) {
@@ -39,8 +39,8 @@ try {
           await page.getByRole('navigation', { name: 'Native lifecycle views' }).getByRole('button', { name: 'New pairs' }).click();
         }
       }
-      if ((width === 1440 || width === 375) && ['/', '/markets/counterflow', '/vault', '/discover'].includes(route)) {
-        const filename = out + '/' + (route === '/' ? 'overview' : route.slice(1).replaceAll('/', '-')) + '-' + width + '.png';
+      if ((width === 1440 || width === 375) && ['/', '/markets/counterflow', '/vault', '/discover', '/discover?source=native'].includes(route)) {
+        const filename = out + '/' + (route === '/' ? 'overview' : route.slice(1).replace(/[/?=]/g, '-')) + '-' + width + '.png';
         await page.screenshot({ path: filename });
         clips.push(filename);
       }
@@ -69,6 +69,8 @@ try {
   await page.getByRole('button', { name: 'Start sample session' }).click();
   await page.getByText('The bounded sample session is active.').waitFor();
   await page.getByRole('navigation', { name: 'Primary', exact: true }).getByRole('link', { name: 'Discover' }).click();
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  await page.evaluate(() => { history.pushState(null, '', '/discover?source=native'); dispatchEvent(new PopStateEvent('popstate')); });
   await page.getByRole('navigation', { name: 'Market feeds' }).getByRole('link', { name: 'Simulation' }).click();
   await page.getByLabel('Amount', { exact: true }).fill('50');
   await page.getByRole('combobox', { name: 'Authorization mode' }).click();
@@ -100,6 +102,8 @@ try {
   await page.getByRole('button', { name: 'Back to configuration' }).click();
 
   await page.getByRole('navigation', { name: 'Primary', exact: true }).getByRole('link', { name: 'Discover' }).click();
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  await page.evaluate(() => { history.pushState(null, '', '/discover?source=native'); dispatchEvent(new PopStateEvent('popstate')); });
   await page.getByRole('navigation', { name: 'Market feeds' }).getByRole('link', { name: 'Simulation' }).click();
   await page.getByLabel('Amount', { exact: true }).fill('11000');
   await page.getByRole('button', { name: 'Review buy' }).click();
@@ -109,7 +113,7 @@ try {
   await page.getByText('AMM active', { exact: true }).waitFor();
 
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(endpoint + '/discover');
+  await page.goto(endpoint + '/discover?source=native');
   const lifecycle = page.locator('.lifecycle-grid');
   await lifecycle.getByRole('button', { name: 'Watch CFLOW' }).click();
   await page.getByRole('navigation', { name: 'Market feeds' }).getByRole('button', { name: 'Watchlist' }).click();
