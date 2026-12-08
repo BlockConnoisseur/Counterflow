@@ -26,12 +26,14 @@ use spl_transfer_hook_interface::{
 };
 
 mod credential;
+mod custody;
 mod funding;
 mod governance;
 mod launch;
 mod market;
 mod market_rewards;
 mod recovery;
+mod venue;
 
 const PROFILE_DOMAIN: &[u8; 8] = b"CFVLT002";
 const KEY_START: usize = 88;
@@ -93,6 +95,12 @@ pub fn process_instruction(
         launch::initialize(accounts, args)
     } else if tag == b"CFATAS01" && args.is_empty() {
         funding::prepare_accounts(accounts)
+    } else if tag == venue::SWAP {
+        venue::swap(accounts, args)
+    } else if tag == custody::DEPOSIT {
+        custody::deposit(accounts, args)
+    } else if tag == custody::WITHDRAW {
+        custody::withdraw(accounts, args)
     } else if tag == b"CFQDEP01" {
         funding::deposit(accounts, args)
     } else if tag == b"CFQWDR01" {

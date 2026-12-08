@@ -1,14 +1,15 @@
 {
   "status": "PROPOSAL. Name, ticker, quote token and starting market cap are open decisions. Nothing is created on chain.",
-  "venue": "Meteora bonding curve, migrating at a $30,000 market cap (CF-29), then Meteora DLMM with the Counterflow hook retained (CF-26). Requires Meteora's per-token hook approval and a hook-preserving migration path; the public DBC path clears the hook at completion.",
+  "venue": "Meteora DBC bonding curve, graduating to DAMM v2 at a $30,000 market cap (CF-29, CF-32). Trades normally everywhere; protection is opt-in through Counterflow vault custody (CF-32).",
   "token": {
     "name": null,
     "ticker": null,
     "program": "Token-2022",
     "decimals": 6,
     "totalSupply": "1000000000",
-    "transferHook": "7L3JceJ9mLHzoqPMKw47orrHvhZbQ4QUuBFwB3zQngwR",
-    "authorities": "Mint, freeze and transfer-hook authorities revoked after issuance; the hook is only changeable through its program governance (2-of-3 ML-DSA, ~2-day timelock)."
+    "transferHook": null,
+    "authorities": "Mint and freeze authorities revoked after issuance; no transfer hook (CF-32).",
+    "protection": "Opt-in: tokens in the Counterflow vault leave only with the holder's ML-DSA-44 authorization; wallet-held tokens have ordinary wallet-key security."
   },
   "wallets": {
     "deployer": {

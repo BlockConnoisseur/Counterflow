@@ -671,3 +671,6 @@ fn protected_transfer_uses_the_real_hook_and_rejects_wallet_only_altered_and_rep
 
 #[path = "cases/native_market.rs"]
 mod native_market;
+
+#[path = "cases/custody.rs"]
+mod custody;
